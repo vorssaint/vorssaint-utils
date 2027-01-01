@@ -354,9 +354,9 @@ enum WindowLayoutMargin {
     }
 }
 
-/// Whether a repeated Left or Right cycles the window through half, two thirds
-/// and one third of the same display instead of
-/// pushing it onto the display beside it.
+/// Whether a repeated Left, Right or Center half cycles the window through
+/// half, two thirds and one third of the same display. Off, a repeated Left or
+/// Right pushes it onto the display beside it and Center half stays put.
 enum WindowLayoutSideRepeat {
     static var cyclesThirds: Bool {
         UserDefaults.standard.bool(forKey: DefaultsKey.windowLayoutSideRepeatCyclesThirds)
@@ -396,19 +396,20 @@ enum WindowLayoutGeometry {
         switch action {
         case .leftHalf: cycle = [.leftHalf, .leftTwoThirds, .leftThird]
         case .rightHalf: cycle = [.rightHalf, .rightTwoThirds, .rightThird]
+        case .centerHalf: cycle = [.centerHalf, .centerTwoThirds, .centerThird]
         default: return nil
         }
         guard let previousAction, let index = cycle.firstIndex(of: previousAction) else { return nil }
         return cycle[(index + 1) % cycle.count]
     }
 
-    /// The key a placement records for the size cycle: only a left or right
-    /// half pressed while the cycle is on. Every other placement records none,
-    /// so a two thirds shortcut or a pointer snap is never read back for the
-    /// cycle and the next side press starts again at the half.
+    /// The key a placement records for the size cycle: only a left, right
+    /// or center half pressed while the cycle is on. Every other placement
+    /// records none, so a two thirds shortcut or a pointer snap is never read
+    /// back for the cycle and the next press starts again at the half.
     static func sideCyclePress(for action: WindowLayoutAction,
                                cyclesThirds: Bool) -> WindowLayoutAction? {
-        guard cyclesThirds, action == .leftHalf || action == .rightHalf else { return nil }
+        guard cyclesThirds, action == .leftHalf || action == .rightHalf || action == .centerHalf else { return nil }
         return action
     }
 

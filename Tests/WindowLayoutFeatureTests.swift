@@ -1528,6 +1528,28 @@ enum WindowLayoutFeatureTests {
                                                             sideRepeatCyclesThirds: false) != nil,
                    "window layout \(side.rawValue) repeated stays on its display while the cycle is on")
         }
+        for (previous, expected) in [(nil, .centerHalf),
+                                     (.centerHalf, .centerTwoThirds),
+                                     (.centerTwoThirds, .centerThird),
+                                     (.centerThird, .centerHalf),
+                                     (.leftHalf, .centerHalf)] as [(WindowLayoutAction?, WindowLayoutAction)] {
+            suite.expect(WindowLayoutGeometry.effectiveAction(for: .centerHalf,
+                                                        current: currentWindow,
+                                                        visibleFrame: visibleFrame,
+                                                        previousAction: previous,
+                                                        sideRepeatCyclesThirds: true) == expected
+                    && WindowLayoutGeometry.effectiveAction(for: .centerHalf,
+                                                            current: currentWindow,
+                                                            visibleFrame: visibleFrame,
+                                                            previousAction: previous,
+                                                            sideRepeatCyclesThirds: false) == .centerHalf,
+                   "window layout center half after \(previous?.rawValue ?? "nothing") cycles only while the cycle is on")
+        }
+        suite.expect([true, false].allSatisfy {
+            WindowLayoutGeometry.displayCrossing(for: .centerHalf,
+                                                 previousAction: .centerHalf,
+                                                 sideRepeatCyclesThirds: $0) == nil
+        }, "window layout center half repeated never crosses displays")
         suite.expect(WindowLayoutGeometry.effectiveAction(for: .leftHalf,
                                                     current: currentWindow,
                                                     visibleFrame: visibleFrame,
@@ -1614,10 +1636,12 @@ enum WindowLayoutFeatureTests {
                "window layout settled frame refresh tolerates a clamped half that only drifted within tolerance")
         suite.expect(WindowLayoutGeometry.sideCyclePress(for: .leftHalf, cyclesThirds: true) == .leftHalf
                 && WindowLayoutGeometry.sideCyclePress(for: .rightHalf, cyclesThirds: true) == .rightHalf
+                && WindowLayoutGeometry.sideCyclePress(for: .centerHalf, cyclesThirds: true) == .centerHalf
+                && WindowLayoutGeometry.sideCyclePress(for: .centerHalf, cyclesThirds: false) == nil
                 && WindowLayoutGeometry.sideCyclePress(for: .leftHalf, cyclesThirds: false) == nil
                 && WindowLayoutGeometry.sideCyclePress(for: .leftTwoThirds, cyclesThirds: true) == nil
                 && WindowLayoutGeometry.sideCyclePress(for: .topHalf, cyclesThirds: true) == nil,
-               "window layout records a side key for the cycle only for left or right halves while the cycle is on")
+               "window layout records a side key for the cycle only for left, right or center halves while the cycle is on")
         let pressedLeft = WindowLayoutSettledFrame(requested: settledHalf, actual: settledHalf, pressedAction: .leftHalf)
         suite.expect(WindowLayoutGeometry.sideCycleResumes(pressing: .leftHalf, settled: pressedLeft)
                 && WindowLayoutGeometry.sideCycleResumes(pressing: .rightHalf, settled: pressedLeft) == false
