@@ -55,7 +55,7 @@ enum SettingsFeatureTests {
         func state(battery: Bool = true, keyboardLight: Bool = true) -> SettingsSearchState {
             SettingsSearchState(defaults: defaults, hardware: .init(
                 battery: battery, notchedDisplay: true, plainDisplay: false,
-                keyboardLight: keyboardLight, bluetoothSleep: true, brightnessOSD: true))
+                keyboardLight: keyboardLight, bluetoothSleep: true, brightnessOSD: true, bluetoothLid: battery))
         }
         let dockOff = state()
         defaults.set(true, forKey: DefaultsKey.dockPreviewEnabled)

@@ -26,6 +26,16 @@ enum AppManagementFeatureTests {
                "no Bluetooth restore is owed before the first sleep")
         suite.expect(!SettingsBackupSupport.exportKeys().contains(DefaultsKey.bluetoothSleepRestorePending),
                "a Bluetooth restore owed by one sleeping Mac never travels to another")
+        suite.expect(registeredDefaults[DefaultsKey.bluetoothSleepDelay] as? Int == 0
+                && registeredDefaults[DefaultsKey.bluetoothSleepCustomMinutes] as? Int == 15
+                && registeredDefaults[DefaultsKey.bluetoothLidEnabled] as? Bool == false
+                && registeredDefaults[DefaultsKey.bluetoothReconnectEnabled] as? Bool == false,
+               "existing users keep immediate sleep behavior and the new switches are opt-in")
+        suite.expect(!SettingsBackupSupport.exportKeys().contains(DefaultsKey.bluetoothReconnectPendingAddresses),
+               "paired device addresses stay on the Mac that recorded them")
+        suite.expect(registeredDefaults[DefaultsKey.bluetoothLidRestorePending] as? Bool == false
+                  && !SettingsBackupSupport.exportKeys().contains(DefaultsKey.bluetoothLidRestorePending),
+               "a pending lid restore stays on the Mac that recorded it")
         suite.expect(registeredDefaults[DefaultsKey.musicBlockEnabled] as? Bool == false,
                "blocking the music app from launching is opt-in")
         suite.expect(registeredDefaults[DefaultsKey.musicBlockReplacementPath] as? String == "",

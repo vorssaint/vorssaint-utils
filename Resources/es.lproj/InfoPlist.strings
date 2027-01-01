@@ -5,7 +5,7 @@
 "NSAudioCaptureUsageDescription" = "Vorssaint usa el audio de las apps para el mezclador de volumen y las barras de música de Dynamic Island. Tú decides si quieres incluir el sonido del Mac en grabaciones solo de audio o de pantalla, transmitirlo por AirPlay o compartir una grabación.";
 
 /* macOS Bluetooth permission prompt. */
-"NSBluetoothAlwaysUsageDescription" = "Vorssaint usa Bluetooth solo para leer la batería de los periféricos conectados. Nada sale de tu Mac.";
+"NSBluetoothAlwaysUsageDescription" = "Vorssaint usa el Bluetooth para encenderlo y apagarlo según el reposo o la tapa, reconectar accesorios y leer el nivel de sus baterías.";
 
 /* macOS Microphone permission prompt. */
 "NSMicrophoneUsageDescription" = "Vorssaint usa el micrófono únicamente si lo activas para una grabación solo de audio o de pantalla. Tú decides si compartes la grabación. Al crear un enlace temporal, se sube el vídeo con el audio que hayas conservado.";

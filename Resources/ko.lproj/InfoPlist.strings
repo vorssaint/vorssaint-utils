@@ -5,7 +5,7 @@
 "NSAudioCaptureUsageDescription" = "Vorssaint는 각 앱의 오디오를 사용해 믹서에서 앱별 음량을 조절하고 Dynamic Island의 음악 막대를 움직입니다. 녹음이나 화면 녹화에 Mac 소리를 포함할지, AirPlay로 재생할지, 녹음이나 녹화 파일을 공유할지는 직접 선택할 수 있습니다.";
 
 /* macOS Bluetooth permission prompt. */
-"NSBluetoothAlwaysUsageDescription" = "Vorssaint는 연결된 주변 기기의 배터리 잔량을 읽는 데만 Bluetooth를 사용합니다. 어떤 데이터도 Mac 밖으로 전송되지 않습니다.";
+"NSBluetoothAlwaysUsageDescription" = "Vorssaint는 잠자기와 덮개 상태에 맞춰 Bluetooth를 켜거나 끄고, 액세서리를 다시 연결하고, 배터리 잔량을 확인합니다.";
 
 /* macOS Microphone permission prompt. */
 "NSMicrophoneUsageDescription" = "Vorssaint는 녹음이나 화면 녹화를 위해 마이크를 켠 경우에만 마이크를 사용합니다. 녹음이나 녹화 파일을 공유할지는 직접 선택할 수 있습니다. 임시 링크를 만들면 남겨 둔 오디오와 함께 동영상이 업로드됩니다.";

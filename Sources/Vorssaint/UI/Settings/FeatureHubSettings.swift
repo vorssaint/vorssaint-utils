@@ -782,6 +782,19 @@ private struct FeatureHubRow: View {
         Group {
             if feature == .finderNewFile, installed {
                 primaryRow.modifier(FinderNewFileExtensionNotice())
+            } else if feature == .bluetoothSleep, !installed, features.bluetoothInstallState == .needsPermission {
+                VStack(alignment: .leading, spacing: 6) {
+                    primaryRow
+                    HStack {
+                        Text(FeatureStrings.bluetoothSleep(l10n.language).installNeedsPermission)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Button(hub.openSystemSettings) { Permissions.shared.openBluetoothSettings() }
+                            .controlSize(.small)
+                    }
+                }
             } else {
                 primaryRow
             }
@@ -930,6 +943,10 @@ private struct FeatureHubRow: View {
                     .accessibilityLabel("\(hub.installButton) \(accessibilityTitle). \(reason)")
             }
             .help(reason)
+        } else if feature == .bluetoothSleep, features.bluetoothInstallState == .requesting {
+            ProgressView()
+                .controlSize(.small)
+                .accessibilityLabel(FeatureStrings.bluetoothSleep(l10n.language).permissionExplanation)
         } else {
             Button(hub.installButton) { flip(to: true) }
                 .buttonStyle(.borderedProminent)
@@ -1046,6 +1063,7 @@ struct PermissionsPortalSections: View {
             case .denied, .undetermined: return .missing
             case .unknown: return .unknown
             }
+        case .bluetooth: return permissions.bluetooth == .granted ? .granted : .missing
         case .appManagement:
             // macOS has no public preflight API for this permission. The
             // system records the app only after its first protected write.
@@ -1191,6 +1209,7 @@ private struct PermissionPortalRow: View {
             || Permissions.shared.calendarAccess == .writeOnly
         case .camera: return Permissions.shared.camera == .undetermined
         case .microphone: return Permissions.shared.microphone == .undetermined
+        case .bluetooth: return Permissions.shared.bluetooth == .notDetermined
         case .filesAndFolders, .automationFinder, .automationPlayback, .audioCapture,
              .appManagement: return false
         }
@@ -1209,6 +1228,7 @@ private struct PermissionPortalRow: View {
         case .calendar: Permissions.shared.requestCalendar()
         case .camera: Permissions.shared.requestCamera()
         case .microphone: Permissions.shared.requestMicrophone()
+        case .bluetooth: Permissions.shared.requestBluetooth()
         case .filesAndFolders, .automationFinder, .automationPlayback, .audioCapture,
              .appManagement:
             break
@@ -1228,6 +1248,7 @@ private struct PermissionPortalRow: View {
         case .calendar: Permissions.shared.openCalendarSettings()
         case .camera: Permissions.shared.openCameraSettings()
         case .appManagement: Permissions.shared.openAppManagementSettings()
+        case .bluetooth: Permissions.shared.openBluetoothSettings()
         }
     }
 }
@@ -1448,6 +1469,7 @@ extension AppPermission {
         case .calendar: return FeatureStrings.notchCalendar(L10n.shared.language).title
         case .camera: return FeatureStrings.cameraPreview(L10n.shared.language).permName
         case .appManagement: return FeatureStrings.settingsCategories(L10n.shared.language).appManagement
+        case .bluetooth: return FeatureStrings.bluetoothSleep(L10n.shared.language).permissionName
         }
     }
 
@@ -1466,6 +1488,7 @@ extension AppPermission {
         case .calendar: return FeatureStrings.notchCalendar(L10n.shared.language).permission
         case .camera: return FeatureStrings.cameraPreview(L10n.shared.language).permExplain
         case .appManagement: return hub.explainAppManagement
+        case .bluetooth: return FeatureStrings.bluetoothSleep(L10n.shared.language).permissionExplanation
         }
     }
 }

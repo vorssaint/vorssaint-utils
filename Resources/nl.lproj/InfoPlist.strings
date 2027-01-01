@@ -5,7 +5,7 @@
 "NSAudioCaptureUsageDescription" = "Vorssaint gebruikt het geluid van apps voor de volumemixer en de muziekbalken van Dynamic Island. Je bepaalt zelf of je het geluid van je Mac toevoegt aan een geluidsopname of schermopname, het afspeelt via AirPlay of een opname deelt.";
 
 /* macOS Bluetooth permission prompt. */
-"NSBluetoothAlwaysUsageDescription" = "Vorssaint gebruikt Bluetooth alleen om het batterijniveau van verbonden randapparaten te lezen. Niets verlaat je Mac.";
+"NSBluetoothAlwaysUsageDescription" = "Vorssaint gebruikt Bluetooth om het in en uit te schakelen bij sluimerstand of dekselwijzigingen, accessoires opnieuw te verbinden en hun batterijniveau te lezen.";
 
 /* macOS Microphone permission prompt. */
 "NSMicrophoneUsageDescription" = "Vorssaint gebruikt je microfoon alleen als je die aanzet voor een geluidsopname of schermopname. Je bepaalt zelf of je de opname wilt delen. Als je een tijdelijke link maakt, wordt de video geüpload met de audio die je hebt behouden.";
