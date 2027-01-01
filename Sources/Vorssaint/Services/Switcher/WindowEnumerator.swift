@@ -550,6 +550,7 @@ enum WindowEnumerator {
                   let owner = (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
                   let id = (row[kCGWindowNumber as String] as? NSNumber)?.uint32Value else { return nil }
             let isCandidate = candidateIDs.contains(id)
+            if !isCandidate, BrowserPrivacyCache.shared.isHidden(windowID: id) { return nil }
             // AX can omit a new CG window while still describing its siblings.
             if !isCandidate, captured.rejectedWindowIDs.contains(id) { return nil }
             if owners[owner] == nil {
@@ -1128,6 +1129,19 @@ enum WindowEnumerator {
                 guard let id = item.windowID, undescribedOverlayIDs.contains(id) else { return false }
                 return appsWithAnotherWindow.contains(item.pid)
             }
+        }
+        let privacyVisibility = BrowserPrivacyCache.shared.currentVisibility
+        if privacyVisibility != .showNormally {
+            let language = UserDefaults.standard.string(forKey: DefaultsKey.language)
+                .flatMap(AppLanguage.init(rawValue:)) ?? AppLanguage.systemDefault
+            let privateTitle = FeatureStrings.privateBrowserWindows(language).privateWindowTitle
+            let privacy = BrowserPrivacyCache.shared.sanitize(
+                windows,
+                bundleIdentifiers: bundleIdentifiers,
+                visibility: privacyVisibility,
+                privateTitle: privateTitle)
+            windows = privacy.items
+            withheldPIDs.formUnion(privacy.withheldPIDs)
         }
         appendWindowlessApps(to: &windows,
                              mode: windowlessApps,

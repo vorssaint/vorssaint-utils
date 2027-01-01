@@ -135,6 +135,8 @@ final class AppSwitcher: ObservableObject {
         self?.secureInputChanged(enabled)
     }
     private var wakeObserver: NSObjectProtocol?
+    private var browserPrivacyModeObserver: NSObjectProtocol?
+    private var browserPrivacyVerdictsObserver: NSObjectProtocol?
     private var wakeRetry: DispatchWorkItem?
     private var secureInputHotKeys: [UInt32: (ref: EventHotKeyRef, shortcut: GlobalShortcut)] = [:] {
         didSet {
@@ -245,6 +247,18 @@ final class AppSwitcher: ObservableObject {
 
     private init() {
         SessionActivity.shared.onChange { [weak self] _ in self?.syncWithPreferences() }
+        browserPrivacyModeObserver = NotificationCenter.default.addObserver(
+            forName: BrowserPrivacyService.modeDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.windowInventory.invalidateForPrivacyChange()
+            self.cancelSession()
+        }
+        browserPrivacyVerdictsObserver = NotificationCenter.default.addObserver(
+            forName: BrowserPrivacyService.verdictsDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.windowInventory.invalidateForPrivacyChange()
+        }
         windowInventory.onReady = { [weak self] items in
             guard let self else { return }
             if let generation = self.routeLock.withLock({ self.routePendingSessionStart?.generation }) {
@@ -1775,8 +1789,16 @@ final class AppSwitcher: ObservableObject {
         for index in sessionItems.indices {
             let item = sessionItems[index]
             guard let updated = byID[item.id], updated.pid == item.pid,
-                  updated.windowOwnerPID == item.windowOwnerPID, updated.title != item.title else { continue }
+                  updated.windowOwnerPID == item.windowOwnerPID,
+                  updated.title != item.title || updated.isPrivateBrowserWindow != item.isPrivateBrowserWindow else {
+                continue
+            }
             sessionItems[index].title = updated.title
+            sessionItems[index].isPrivateBrowserWindow = updated.isPrivateBrowserWindow
+            if updated.isPrivateBrowserWindow, let windowID = item.windowID {
+                previews.removeValue(forKey: windowID)
+                pendingPreviewUpdates.removeValue(forKey: windowID)
+            }
             changed = true
         }
         guard changed else { return }

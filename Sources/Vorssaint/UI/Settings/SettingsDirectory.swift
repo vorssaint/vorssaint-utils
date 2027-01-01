@@ -247,6 +247,7 @@ enum SettingsDirectory {
         let bluetooth = FeatureStrings.bluetoothSleep(language)
         let barStyle = FeatureStrings.menuBarAppearance(language)
         let previews = FeatureStrings.windowPreviewExclusions(language)
+        let privateBrowsers = FeatureStrings.privateBrowserWindows(language)
         let notch = FeatureStrings.notch(language)
         let notchEditor = FeatureStrings.notchEditor(language)
         let notchMusic = FeatureStrings.notchMusicExtras(language)
@@ -456,7 +457,13 @@ enum SettingsDirectory {
                                                      s.switcherScreenPlacementLabel, s.switcherCurrentDisplayOnly,
                                                      s.switcherCurrentSpaceOnly,
                                                      previews.sectionTitle, s.minimalWindowPreviews,
-                                                     previews.listTitle]),
+                                                     previews.listTitle,
+                                                     privateBrowsers.title, privateBrowsers.caption,
+                                                     privateBrowsers.showNormally, privateBrowsers.showIconOnly,
+                                                     privateBrowsers.hideCompletely, privateBrowsers.privateWindowTitle,
+                                                     privateBrowsers.permissionTitle, privateBrowsers.permissionCaption,
+                                                     privateBrowsers.grantAccess,
+                                                     privateBrowsers.openAutomationSettings]),
                                        ], terms: [
                                         .init([s.switcherTreatHiddenAppsLikeMinimized], feature: .switcher,
                                               when: state.groupsMinimizedWindows),
@@ -467,7 +474,14 @@ enum SettingsDirectory {
                                        icon: "dock.rectangle",
                                        featureKeywords: [
                                         (.dockPreview, [s.dockPreviewName, s.dockPreviewEnable, previews.sectionTitle,
-                                                        s.minimalWindowPreviews, previews.listTitle]),
+                                                        s.minimalWindowPreviews, previews.listTitle,
+                                                        privateBrowsers.title, privateBrowsers.caption,
+                                                        privateBrowsers.showNormally, privateBrowsers.showIconOnly,
+                                                        privateBrowsers.hideCompletely, privateBrowsers.privateWindowTitle,
+                                                        privateBrowsers.permissionTitle,
+                                                        privateBrowsers.permissionCaption,
+                                                        privateBrowsers.grantAccess,
+                                                        privateBrowsers.openAutomationSettings]),
                                         (.dockClick, [FeatureStrings.hub(language).titleDockClick,
                                                       s.dockClickMinimize, s.dockClickHide,
                                                       s.dockClickCycleWindows]),

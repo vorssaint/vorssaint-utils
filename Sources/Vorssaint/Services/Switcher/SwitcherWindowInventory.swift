@@ -415,6 +415,15 @@ final class SwitcherWindowInventory {
         invalidate(appPID: appPID)
     }
 
+    /// Browser privacy verdicts change asynchronously and outside the window
+    /// notifications. Re-read every app so retained titles, previews and
+    /// window entries follow the latest policy.
+    func invalidateForPrivacyChange() {
+        guard lifetime != nil else { return }
+        needsFullRefresh = true
+        invalidatePendingRefresh()
+    }
+
     private func invalidate(appPID: pid_t?) {
         guard lifetime != nil else { return }
         if let appPID { pendingPIDs.insert(appPID) }

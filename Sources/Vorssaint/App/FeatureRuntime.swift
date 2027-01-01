@@ -258,9 +258,13 @@ final class FeatureRuntime: ObservableObject {
     private static let bindings: [AppFeature: () -> Void] = [
         .switcher: {
             WindowUseTracker.shared.syncWithFeatures()
+            BrowserPrivacyService.shared.syncWithPreferences()
             AppSwitcher.shared.syncWithPreferences()
         },
-        .dockPreview: { DockPreviewService.shared.syncWithPreferences() },
+        .dockPreview: {
+            BrowserPrivacyService.shared.syncWithPreferences()
+            DockPreviewService.shared.syncWithPreferences()
+        },
         .dockClick: { DockClickService.shared.syncWithPreferences() },
         .windowMaximizer: { WindowMaximizer.shared.syncWithPreferences() },
         .windowLayout: {

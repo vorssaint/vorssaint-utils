@@ -84,8 +84,17 @@ final class DockPreviewService: ObservableObject {
     private var cachedPreferences: DockPreviewPreferences?
     private var currentSpaceOnly = false
     private var spaceChangeObserver: NSObjectProtocol?
+    private var browserPrivacyModeObserver: NSObjectProtocol?
 
-    private init() {}
+    private init() {
+        browserPrivacyModeObserver = NotificationCenter.default.addObserver(
+            forName: BrowserPrivacyService.modeDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.endSession()
+            self.closeAllPinnedPanels()
+        }
+    }
 
     var isVisible: Bool {
         panel?.isVisible == true
