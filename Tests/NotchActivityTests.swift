@@ -174,6 +174,27 @@ enum NotchActivityTests {
         suite.expect(Defaults.registeredDefaults[DefaultsKey.notchCoversMenus] as? Bool == true
                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchCoversMenus),
                "compact activity stays visible by default and the preference travels with settings backups")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchHideNearMenuBar] as? Bool == false
+                     && SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchHideNearMenuBar),
+                     "menu bar hiding is optional and backed up")
+        let bar = NotchGeometry(screen: CGRect(x: -1440, y: 100, width: 1440, height: 900),
+                                safeAreaTop: 32, cameraWidth: 180, menuBarHeight: 32)
+        suite.expect([-1440, -811, -630, -1].allSatisfy { bar.nearMenuBar(CGPoint(x: $0, y: 1000)) }
+                     && !bar.nearMenuBar(CGPoint(x: -720, y: 1000))
+                     && !bar.nearMenuBar(CGPoint(x: -810, y: 985))
+                     && !bar.nearMenuBar(CGPoint(x: -720, y: 960))
+                     && bar.nearMenuBar(CGPoint(x: -10, y: 960))
+                     && !bar.nearMenuBar(CGPoint(x: -10, y: 959))
+                     && !bar.nearMenuBar(CGPoint(x: 0, y: 990))
+                     && !bar.nearMenuBar(CGPoint(x: -10, y: 1001)),
+                     "the menu bar yields on both sides and keeps the physical notch reachable")
+        let covered: ClosedRange<CGFloat> = -1000...(-440)
+        suite.expect(bar.nearMenuBar(CGPoint(x: -900, y: 1000), covering: covered)
+                     && bar.nearMenuBar(CGPoint(x: -500, y: 1000), covering: covered)
+                     && !bar.nearMenuBar(CGPoint(x: -1100, y: 1000), covering: covered)
+                     && !bar.nearMenuBar(CGPoint(x: -100, y: 1000), covering: covered)
+                     && !bar.nearMenuBar(CGPoint(x: -720, y: 1000), covering: covered),
+                     "the menu bar yields only near the area the island covers")
         suite.expect(NotchSupport.coversMenus(in: defaults), "missing menu-cover preferences use the visible default")
         defaults.set(false, forKey: DefaultsKey.notchCoversMenus)
         suite.expect(!NotchSupport.coversMenus(in: defaults), "an explicit choice to leave menus uncovered is preserved")

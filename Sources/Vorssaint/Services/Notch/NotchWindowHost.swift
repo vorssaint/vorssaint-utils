@@ -29,6 +29,14 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private var quickAccessNotchSize = CGSize.zero
     private var quickAccessAnimate = false
     private var currentGeometry: NotchGeometry
+    private var menuBarGeometry: NotchGeometry?
+    private var menuBarCoverage: ClosedRange<CGFloat>?
+    static let menuBarApproachMargin: CGFloat = 12
+    private var menuBarMonitors: [Any] = []
+    private(set) var hiddenForMenuBar = false
+    private var returningFromMenuBar = false
+    private var requestedClickThrough = false
+    var menuBarDidRestore: (() -> Void)?
     private var appliedFrame = CGRect.zero
     private var animationGeneration = 0
     private(set) var isAnimating = false
@@ -103,6 +111,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         appliedFrame = panel.frame
         overlaySpace?.add(panel)
         panel.visibilityDidChange = { [weak self] in self?.syncMissionControlMonitoring() }
+        syncMenuBarHiding(geometry)
     }
 
     /// Whether leaving content is fading out with the shape rather than hidden at once.
@@ -128,15 +137,74 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         // Check again at the hover deadline: Mission Control can start while
         // the pointer is waiting over the island's activation area.
         refreshMissionControlState(now: true)
-        return concealedForMissionControl
+        return concealedForMissionControl || hiddenForMenuBar
+    }
+
+    func syncMenuBarHiding(_ geometry: NotchGeometry) {
+        menuBarGeometry = geometry
+        guard UserDefaults.standard.bool(forKey: DefaultsKey.notchHideNearMenuBar) else {
+            removeMenuBarMonitors()
+            setMenuBarHidden(false)
+            return
+        }
+        if menuBarMonitors.isEmpty {
+            let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .leftMouseUp]
+            if let token = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { [weak self] _ in
+                self?.updateMenuBarHiding()
+            }) { menuBarMonitors.append(token) }
+            if let token = NSEvent.addLocalMonitorForEvents(matching: events, handler: { [weak self] event in
+                self?.updateMenuBarHiding()
+                return event
+            }) { menuBarMonitors.append(token) }
+        }
+        updateMenuBarHiding()
+    }
+
+    private func removeMenuBarMonitors() {
+        menuBarMonitors.forEach(NSEvent.removeMonitor)
+        menuBarMonitors.removeAll()
+    }
+
+    private func updateMenuBarHiding() {
+        guard let geometry = menuBarGeometry else { return setMenuBarHidden(false) }
+        let point = NSEvent.mouseLocation
+        if hiddenForMenuBar {
+            guard let span = menuBarCoverage else { return setMenuBarHidden(false) }
+            return setMenuBarHidden(geometry.nearMenuBar(point, covering: span))
+        }
+        guard isPresented else { menuBarCoverage = nil; return }
+        let frame = currentGeometry.frame(for: targetSize)
+        let span = (frame.minX - Self.menuBarApproachMargin)...(frame.maxX + Self.menuBarApproachMargin)
+        menuBarCoverage = span
+        let overIsland = point.x >= frame.minX && point.x < frame.maxX
+        setMenuBarHidden(!overIsland && geometry.nearMenuBar(point, covering: span))
+    }
+
+    private func setMenuBarHidden(_ hidden: Bool) {
+        guard hiddenForMenuBar != hidden else { return }
+        hiddenForMenuBar = hidden
+        setMouseEventsIgnored(requestedClickThrough)
+        if hidden {
+            if currentGeometry.isNotched && !currentGeometry.floats && isPresented && !relocationHidden {
+                present(size: CGSize(width: currentGeometry.cameraWidth, height: currentGeometry.cameraHeight),
+                        geometry: currentGeometry, animated: true, transitionContent: .depart, hideWhenSettled: true)
+            } else {
+                hide(animated: true, transitionContent: .depart)
+            }
+        } else {
+            returningFromMenuBar = true
+            menuBarDidRestore?()
+            returningFromMenuBar = false
+        }
     }
 
     func setMouseEventsIgnored(_ ignored: Bool) {
+        requestedClickThrough = ignored
         // Capture controls can change their click-through policy while the
         // island is concealed or on its way out. Keep that policy for restore.
         if concealedForMissionControl { missionControlMouseEvents = ignored }
         if mouseEventsBeforeHide != nil { mouseEventsBeforeHide = ignored }
-        let effective = ignored || concealedForMissionControl || hidesWhenSettled
+        let effective = ignored || hiddenForMenuBar || concealedForMissionControl || hidesWhenSettled
         if panel.ignoresMouseEvents != effective { panel.ignoresMouseEvents = effective }
     }
 
@@ -302,9 +370,9 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             panel.ignoresMouseEvents = previous
             mouseEventsBeforeHide = nil
         }
-        if concealedForMissionControl { panel.ignoresMouseEvents = true }
+        if concealedForMissionControl || hiddenForMenuBar { panel.ignoresMouseEvents = true }
         canvas.updateContrast()
-        let revealing = revealFromHidden && !isPresented
+        let revealing = (revealFromHidden || returningFromMenuBar) && !isPresented
         if isPresented || revealing {
             // Settle the probe on screen ahead of its first reading: a window
             // ordered in and sized in one flush has no previous bounds to animate from.
@@ -312,7 +380,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             frameProbe = probe
             probe.attach(level: panel.level, screen: geometry.screen)
         }
-        let canTransition = animated && !relocationHidden && (isPresented || revealing)
+        let canTransition = (animated || returningFromMenuBar) && !relocationHidden && (isPresented || revealing)
         let canAnimate = canTransition && !reduceMotion
         let previousGutter = quickAccessConfiguration == nil ? 0 : NotchQuickAccessLayout.gutter
         let previousBottom = quickAccessBottomInset(for: targetSize, geometry: currentGeometry)
@@ -364,10 +432,13 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         guard changesFrame else { configureQuickAccess(); return }
         // An ordered-out panel still has its last expanded shape. Start the
         // reveal at the screen edge, even when reopening at that same size.
-        let previousWidth = revealing ? geometry.collapsed.width : canvas.bounds.width
+        let fromNotch = revealing && returningFromMenuBar && geometry.isNotched && !geometry.floats
+        let previousWidth = fromNotch ? geometry.cameraWidth : revealing ? geometry.collapsed.width : canvas.bounds.width
+        let previousHeight = fromNotch ? geometry.cameraHeight : 0
         let previousPath = revealing
-            ? NotchShape(attached: true, radius: 0, floatingGap: geometry.floatingGap)
-                .path(in: CGRect(x: 0, y: 0, width: previousWidth, height: 0)).cgPath
+            ? NotchShape(attached: true, radius: fromNotch ? NotchLayout.surfaceRadius(height: previousHeight) : 0,
+                         floatingGap: geometry.floatingGap)
+                .path(in: CGRect(x: 0, y: 0, width: previousWidth, height: previousHeight)).cgPath
             : canvas.visiblePath
         let sameScreen = geometry.screen == currentGeometry.screen
         // Where the island's centre is now, relative to the camera's; pixel
@@ -650,7 +721,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     }
 
     func containsHover(_ screenPoint: CGPoint) -> Bool {
-        guard isPresented, !concealedForMissionControl else { return false }
+        guard isPresented, !hiddenForMenuBar, !concealedForMissionControl else { return false }
         // Hover follows the destination bounds, not a transient mask edge.
         // A resize must never turn a stationary pointer into an exit.
         if currentGeometry.contains(screenPoint, in: targetSize) { return true }
@@ -772,7 +843,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private func restoreFromMissionControl() {
         concealedForMissionControl = false
         desktopReadings = 0
-        panel.ignoresMouseEvents = hidesWhenSettled ? true : missionControlMouseEvents
+        panel.ignoresMouseEvents = hidesWhenSettled || hiddenForMenuBar || missionControlMouseEvents
         if panel.isVisible {
             restoringFromMissionControl = true
             fadeMissionControl(to: missionControlAlpha) { [weak self] in self?.restoringFromMissionControl = false }
@@ -802,7 +873,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
 
     /// The island's own surface, without the floating controls beside it.
     func containsSurface(_ screenPoint: CGPoint) -> Bool {
-        guard isPresented, !concealedForMissionControl else { return false }
+        guard isPresented, !hiddenForMenuBar, !concealedForMissionControl else { return false }
         return canvas.containsVisiblePoint(canvas.convert(panel.convertPoint(fromScreen: screenPoint), from: nil))
     }
 
@@ -810,13 +881,13 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     /// point. The hover pulse resizes the island under a pointer that has not
     /// moved; the shape still in motion would reject a click it is growing to cover.
     func containsDestination(_ screenPoint: CGPoint) -> Bool {
-        guard isPresented, !concealedForMissionControl else { return false }
+        guard isPresented, !hiddenForMenuBar, !concealedForMissionControl else { return false }
         return canvas.containsDestinationPoint(canvas.convert(panel.convertPoint(fromScreen: screenPoint), from: nil))
     }
 
     func contains(_ screenPoint: CGPoint) -> Bool {
         if containsSurface(screenPoint) { return true }
-        guard isPresented, !concealedForMissionControl, let container = quickAccessContainer else { return false }
+        guard isPresented, !hiddenForMenuBar, !concealedForMissionControl, let container = quickAccessContainer else { return false }
         return container.motion.contains(container.quickView.convert(panel.convertPoint(fromScreen: screenPoint), from: nil))
     }
 
@@ -914,6 +985,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     func close() {
         missionControlTimer?.invalidate()
         missionControlTimer = nil
+        removeMenuBarMonitors()
         panel.visibilityDidChange = nil
         cancelRelocation()
         animationGeneration += 1

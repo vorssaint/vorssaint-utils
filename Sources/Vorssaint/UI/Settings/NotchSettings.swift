@@ -43,6 +43,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchSilhouette) private var silhouette = NotchSilhouette.capsule.rawValue
     @AppStorage(DefaultsKey.notchOpenOnHover) private var hover = false
     @AppStorage(DefaultsKey.notchShortcutEnabled) private var shortcutEnabled = false
+    @AppStorage(DefaultsKey.notchHideNearMenuBar) private var hideNearMenuBar = false
     @AppStorage(DefaultsKey.notchHideInFullscreen) private var hideInFullscreen = false
     @AppStorage(DefaultsKey.notchHoverInFullscreen) private var hoverInFullscreen = false
     @AppStorage(DefaultsKey.notchHideUntilHover) private var hideUntilHover = false
@@ -132,7 +133,7 @@ struct NotchSettings: View {
          String(customWidth), String(customHeight), String(cameraFitWidth), String(cameraFitHeight),
          String(capsuleFitWidth), String(capsuleFitHeight), String(capsuleFitDrop), String(hapticFeedback),
          String(shelfWindow), String(dragReveal), String(captureControls), String(quickPanel), String(appPanel),
-         String(hoverExpand), String(hideUntilHover), String(hiddenShowsActivity), String(hideInFullscreen),
+         String(hoverExpand), String(hideUntilHover), String(hiddenShowsActivity), String(hideNearMenuBar), String(hideInFullscreen),
          String(hoverInFullscreen), String(coversMenus),
          display, silhouette, String(hover), String(closeOnPointerExit), hidden, order, String(volume), String(inputSource),
          String(brightness), String(keyboardLight),
@@ -739,6 +740,9 @@ struct NotchSettings: View {
                 switchRow("livephoto", editor.openActivity, caption: editor.openActivityHint, isOn: $opensActivity)
             }
             SettingsCard(title: text.display) {
+                switchRow("menubar.rectangle", text.hideNearMenuBar,
+                          caption: text.hideNearMenuBarHint,
+                          isOn: $hideNearMenuBar)
                 switchRow("arrow.up.left.and.arrow.down.right", text.hideInFullscreen, isOn: $hideInFullscreen)
                 if hideInFullscreen {
                     switchRow("cursorarrow", text.hoverInFullscreen, isOn: $hoverInFullscreen)

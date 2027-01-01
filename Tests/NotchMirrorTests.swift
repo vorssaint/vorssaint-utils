@@ -61,6 +61,8 @@ enum NotchMirrorContract {
         }
     }
     final class Host {
+        var hiddenForMenuBar = false
+        func syncMenuBarHiding(_ geometry: NotchGeometry) {}
         let panel = Panel()
         var presented: [(size: CGSize, geometry: NotchGeometry, animated: Bool, transition: NotchContentTransition)] = []
         let isAnimating = false

@@ -2880,6 +2880,13 @@ struct NotchGeometry: Equatable {
                width: size.width, height: size.height)
     }
 
+    func nearMenuBar(_ point: CGPoint, covering span: ClosedRange<CGFloat>? = nil) -> Bool {
+        if let physicalCamera, point.x >= physicalCamera.minX, point.x < physicalCamera.maxX { return false }
+        if let span, !span.contains(point.x) { return false }
+        return point.x >= screen.minX && point.x < screen.maxX
+            && point.y <= screen.maxY && point.y >= screen.maxY - menuBarHeight - 8
+    }
+
     func contains(_ point: CGPoint, in size: CGSize) -> Bool {
         let frame = self.frame(for: size)
         // Match the flipped native view: the top edge belongs to the island.
