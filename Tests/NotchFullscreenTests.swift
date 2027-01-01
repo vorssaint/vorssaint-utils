@@ -91,6 +91,9 @@ enum NotchFullscreenTests {
         }
         func updateFullscreenDisplays() {}
         func syncMirrors() {}
+        var noticeVisitOrigin: CGDirectDisplayID?
+        var fullscreenDisplays: Set<CGDirectDisplayID> = []
+        var showsCopies = false
     }
 
     static func run(_ suite: TestSuite) {
@@ -449,6 +452,36 @@ enum NotchFullscreenTests {
             service.fullscreenEnvironmentDidChange()
             suite.expect(service.hiddenInFullscreen && volume.running == preciseVolume,
                          "entering fullscreen releases the notch tap but preserves the precise volume roller")
+
+            // A notice took the island from full-screen display 2 to display 1.
+            displayID = 1
+            service.noticeVisitOrigin = 2
+            service.fullscreenDisplays = [2]
+            service.fullscreenEnvironmentDidChange()
+            volume.syncWithPreferences()
+            suite.expect(!service.hiddenInFullscreen && !service.acceptsKeyFeedback && volume.running == preciseVolume
+                         && service.noticeVisitOrigin == 2,
+                         "the island visiting another display for a notice leaves the volume keys to macOS")
+            service.fullscreenDisplays = []
+            service.fullscreenEnvironmentDidChange()
+            volume.syncWithPreferences()
+            suite.expect(service.noticeVisitOrigin == nil && service.acceptsKeyFeedback && volume.running,
+                         "the full-screen app closing ends the visit and gives the keys back to the island")
+
+            displayID = 2
+            service.fullscreenEnvironmentDidChange()
+            let syncs = service.consumerSyncs
+            service.showsCopies = true
+            service.screenUpdate = { [weak service] in
+                service?.updateFullscreenVisibility(displayID: displayID)
+                service?.showsCopies = false
+            }
+            service.fullscreenEnvironmentDidChange()
+            suite.expect(service.hiddenInFullscreen && service.consumerSyncs == syncs + 1,
+                         "the copies elsewhere hiding re-reads what a hidden island keeps running")
+            service.fullscreenEnvironmentDidChange()
+            suite.expect(service.consumerSyncs == syncs + 1, "nothing changing reads nothing again")
+            service.screenUpdate = { [weak service] in service?.updateFullscreenVisibility(displayID: displayID) }
         }
     }
 }

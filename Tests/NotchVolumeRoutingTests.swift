@@ -37,6 +37,8 @@ enum NotchVolumeRoutingTests {
         static let shared = NotchService()
         let acceptsSystemFeedback = true
         var showsSystemFeedback = true
+        /// The full-screen display a notice took the island from, if any.
+        var noticeVisitOrigin: CGDirectDisplayID?
         var shownLevels: [Double] = []
         var nativeKeys: [PreciseVolumeMediaKey] = []
         func noteNativeVolumeKey(_ key: PreciseVolumeMediaKey) { nativeKeys.append(key) }
@@ -109,6 +111,7 @@ enum NotchVolumeRoutingTests {
             Service.fineSteps = []
             NotchService.shared.shownLevels = []
             NotchService.shared.showsSystemFeedback = true
+            NotchService.shared.noticeVisitOrigin = nil
             NotchService.shared.nativeKeys = []
             return Service()
         }
@@ -828,5 +831,20 @@ enum NotchVolumeRoutingTests {
             suite.expect((display.clicks == 0 || clickedOnConfirmedOutput) && display.writtenIDs == [7],
                          "a current release can play only on the UID confirmed for its write (\(change))")
         }
+        // A notice moved the island off the full-screen display the person
+        // is using; the volume keys pressed there afterwards stay with macOS.
+        service = reset()
+        NotchService.shared.noticeVisitOrigin = 1
+        let visitingKey = CGEvent()
+        let consumedWhileVisiting = press(.volumeUp, service: service, event: visitingKey)
+        drain()
+        suite.expect(!consumedWhileVisiting && Hardware.writes.isEmpty && NotchService.shared.shownLevels.isEmpty,
+                     "a volume key pressed after a notice moved the island passes to macOS untouched")
+        service = reset()
+        let homeKey = CGEvent()
+        let consumedAtHome = press(.volumeUp, service: service, event: homeKey)
+        drain()
+        suite.expect(consumedAtHome && NotchService.shared.shownLevels.count == 1,
+                     "with the island back on the display in use, the island takes the key again")
     }
 }

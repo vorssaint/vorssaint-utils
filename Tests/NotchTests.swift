@@ -2183,6 +2183,7 @@ enum NotchTests {
         NotchClickElsewhereTests.run(suite)
         NotchPresentationRefreshContract.run(suite)
         NotchScreenRefreshContract.run(suite)
+        NotchScreenRefreshContract.runNoticeVisits(suite)
         NotchMirrorContract.run(suite)
         NotchFullscreenTests.run(suite)
         NotchDestinationContract.run(suite)

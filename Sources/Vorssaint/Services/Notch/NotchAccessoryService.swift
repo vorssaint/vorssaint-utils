@@ -96,9 +96,15 @@ final class NotchAccessoryService: NSObject {
         pending.removeAll { $0.expiresAt <= Date() }
         guard active, NotchAccessorySupport.isEnabled(), let first = pending.first else { return }
         let notch = NotchService.shared
-        if !notch.expanded, notch.captureControls == nil, notch.show(first.notice) { pending.removeFirst() }
+        // An open island, capture controls or a file dragged to the island
+        // would cover the notice: it stays queued until it can be read.
+        let covered = !notch.canPresentNoticeNow
+        if !covered, notch.show(first.notice) { pending.removeFirst() }
         let work = DispatchWorkItem { [weak self] in self?.presentNext() }
         noticeWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + NotchEvent.accessory.duration + 0.1, execute: work)
+        // A notice covered by a drag is tried again soon, so it follows the
+        // drop; any other wait keeps the usual pace.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (covered ? 0.5 : NotchEvent.accessory.duration + 0.1),
+                                      execute: work)
     }
 }
