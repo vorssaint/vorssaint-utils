@@ -9,6 +9,7 @@ struct NotchTimerRuler: NSViewRepresentable {
     @Binding var minutes: Int
     let label: String
     let locale: Locale
+    let maximum: Int
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -20,7 +21,7 @@ struct NotchTimerRuler: NSViewRepresentable {
         let control = NotchTimerRulerControl()
         control.focusRingType = .none
         control.minValue = 1
-        control.maxValue = 180
+        control.maxValue = Double(maximum)
         control.altIncrementValue = 1
         control.target = context.coordinator
         control.action = #selector(Coordinator.changed(_:))
@@ -28,9 +29,9 @@ struct NotchTimerRuler: NSViewRepresentable {
     }
 
     func updateNSView(_ control: NotchTimerRulerControl, context: Context) {
-        context.coordinator.parent = self
-        control.durationLocale = locale
-        control.synchronize(minutes: minutes)
+    context.coordinator.parent = self
+    control.durationLocale = locale
+    control.synchronize(minutes: minutes)
         control.isEnabled = context.environment.isEnabled
         control.increasedContrast = context.environment.colorSchemeContrast == .increased
         control.setAccessibilityLabel(label)
@@ -60,11 +61,11 @@ final class NotchTimerRulerControl: NSSlider {
     override var acceptsFirstResponder: Bool { isEnabled }
 
     private var selectionX: CGFloat {
-        bounds.minX + CGFloat(NotchTimerRulerScale.selectionX(selected: integerValue, width: Double(bounds.width)))
+        bounds.minX + CGFloat(NotchTimerRulerScale.selectionX(selected: integerValue, width: Double(bounds.width), maximum: Int(maxValue)))
     }
 
     func synchronize(minutes: Int) {
-        let bounded = NotchTimerRulerScale.minute(Double(minutes))
+        let bounded = NotchTimerRulerScale.minute(Double(minutes), maximum: Int(maxValue))
         guard integerValue != bounded else { return }
         integerValue = bounded
         drag = nil
@@ -84,7 +85,7 @@ final class NotchTimerRulerControl: NSSlider {
     override func mouseDragged(with event: NSEvent) {
         guard isEnabled, let previous = drag else { return }
         let x = convert(event.locationInWindow, from: nil).x
-        let value = NotchTimerRulerScale.moving(previous.value, by: Double(x - previous.x))
+        let value = NotchTimerRulerScale.moving(previous.value, by: Double(x - previous.x), maximum: Int(maxValue))
         drag = (x, value)
         didDrag = true
         select(value)
@@ -94,7 +95,7 @@ final class NotchTimerRulerControl: NSSlider {
         guard isEnabled, drag != nil else { drag = nil; return }
         if !didDrag {
             let offset = convert(event.locationInWindow, from: nil).x - selectionX
-            select(NotchTimerRulerScale.moving(doubleValue, by: -Double(offset)))
+            select(NotchTimerRulerScale.moving(doubleValue, by: -Double(offset), maximum: Int(maxValue)))
         }
         drag = nil
     }
@@ -105,7 +106,7 @@ final class NotchTimerRulerControl: NSSlider {
         let delta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
             ? event.scrollingDeltaX : event.scrollingDeltaY
         let points = Double(delta) * (event.hasPreciseScrollingDeltas ? 1 : NotchTimerRulerScale.spacing)
-        let value = NotchTimerRulerScale.moving(scrollValue ?? doubleValue, by: points)
+        let value = NotchTimerRulerScale.moving(scrollValue ?? doubleValue, by: points, maximum: Int(maxValue))
         scrollValue = value
         select(value)
         if !event.hasPreciseScrollingDeltas || event.phase.contains(.ended) || event.phase.contains(.cancelled)
@@ -150,7 +151,7 @@ final class NotchTimerRulerControl: NSSlider {
 
     private func select(_ value: Double) {
         guard isEnabled else { return }
-        let minute = NotchTimerRulerScale.minute(value)
+        let minute = NotchTimerRulerScale.minute(value, maximum: Int(maxValue))
         guard integerValue != minute else { return }
         integerValue = minute
         setAccessibilityValueDescription(NotchTimerSupport.compactText(Double(minute) * 60, locale: durationLocale))
@@ -164,7 +165,7 @@ final class NotchTimerRulerControl: NSSlider {
         // ticks and pointer below the labels instead of cutting them off.
         let scale = bounds.height / NotchLayout.timerRulerHeight
         let selectionX = self.selectionX
-        for minute in 1...180 {
+        for minute in 1...Int(maxValue) {
             let x = selectionX + CGFloat(NotchTimerRulerScale.offset(of: minute, selected: integerValue))
             guard x >= bounds.minX - 16, x <= bounds.maxX + 16 else { continue }
             let fade = minute == integerValue ? 1 : min(1, max(0, min(x - bounds.minX, bounds.maxX - x) / edgeFade))

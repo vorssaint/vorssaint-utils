@@ -9,15 +9,16 @@ enum NotchTimerMode: String, CaseIterable { case timer, pomodoro, stopwatch }
 enum NotchTimerPhase: String { case timer, focus, shortBreak, longBreak, stopwatch }
 
 enum NotchTimerRulerScale {
-    static let spacing = 14.0
+    static let spacing: Double = 14.0
 
-    static func moving(_ value: Double, by points: Double) -> Double {
+    static func moving(_ value: Double, by points: Double,
+                       maximum: Int = 1439) -> Double {
         guard value.isFinite, points.isFinite else { return 1 }
-        return min(180, max(1, value - points / spacing))
+        return min(Double(maximum), max(1, value - points / spacing))
     }
 
-    static func minute(_ value: Double) -> Int {
-        Int(moving(value, by: 0).rounded())
+    static func minute(_ value: Double, maximum: Int = 1439) -> Int {
+        Int(moving(value, by: 0, maximum: maximum).rounded())
     }
 
     static func offset(of minute: Int, selected: Int) -> Double {
@@ -26,12 +27,13 @@ enum NotchTimerRulerScale {
 
     /// Keep the ruler filled near either end instead of centering a short
     /// duration over an empty half. The inset fits the hour labels as well.
-    static func selectionX(selected: Int, width: Double) -> Double {
+    static func selectionX(selected: Int, width: Double,
+                           maximum: Int = 1439) -> Double {
         guard width.isFinite, width > 0 else { return 0 }
         let inset = min(24, width / 2)
-        let selected = min(180, max(1, selected))
+        let selected = min(maximum, max(1, selected))
         let leading = Double(selected - 1) * spacing
-        let trailing = Double(180 - selected) * spacing
+        let trailing = Double(maximum - selected) * spacing
         if leading + trailing <= width - 2 * inset {
             return (width - leading - trailing) / 2 + leading
         }
@@ -42,7 +44,6 @@ enum NotchTimerRulerScale {
         minute >= 60 ? NotchTimerSupport.hoursText(hours: minute / 60, minutes: minute % 60) : String(minute)
     }
 }
-
 /// Preferences describe the next cycle; a running cycle owns an immutable copy.
 struct NotchPomodoroConfiguration: Equatable {
     static let focusRange = 1...180
@@ -123,8 +124,8 @@ struct NotchTimerSession: Equatable {
         return pausedReading ?? (completed || countsUp ? 0 : duration)
     }
 
-    mutating func start(mode: NotchTimerMode, minutes: Int, now: TimeInterval,
-                        configuration: NotchPomodoroConfiguration = NotchPomodoroConfiguration()) {
+    mutating func start(mode: NotchTimerMode, minutes: Int, seconds: Int = 0, now: TimeInterval,
+                    configuration: NotchPomodoroConfiguration = NotchPomodoroConfiguration()) {
         guard !hasSession, now.isFinite else { return }
         self.mode = mode
         self.configuration = configuration
@@ -132,7 +133,10 @@ struct NotchTimerSession: Equatable {
         switch mode {
         case .timer:
             phase = .timer
-            duration = Double(NotchTimerSupport.timerMinutes(minutes)) * 60
+            duration = min(
+                NotchTimerSupport.timerLimit,
+                Double(NotchTimerSupport.timerMinutes(minutes) * 60 + min(59, max(0, seconds)))
+            )
             anchor = now + duration
         case .pomodoro:
             phase = .focus
@@ -244,12 +248,14 @@ enum NotchTimerSupport {
         static let padding: CGFloat = 10
     }
 
-    static let timerLimit: TimeInterval = 180 * 60
+    static let timerLimit: TimeInterval = 24 * 60 * 60 - 1
     /// A stopwatch keeps counting; its clock saturates at the widest reading
     /// the surface fits, two hour digits.
     static let stopwatchLimit: TimeInterval = 100 * 3600 - 1
 
-    static func timerMinutes(_ value: Int) -> Int { min(180, max(1, value)) }
+    static func timerMinutes(_ value: Int) -> Int {
+    min(1439, max(1, value))
+}
 
     static func savedMode(in defaults: UserDefaults = .standard) -> NotchTimerMode {
         NotchTimerMode(rawValue: defaults.string(forKey: DefaultsKey.notchTimerMode) ?? "") ?? .timer
