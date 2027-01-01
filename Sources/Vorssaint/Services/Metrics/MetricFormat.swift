@@ -373,6 +373,12 @@ enum MetricFormat {
         return dcInRailWatts
     }
 
+    /// True while macOS is reducing performance to cool down. "Fair" only means
+    /// the Mac is warmer than usual, so it does not count.
+    static func isThermalThrottling(_ state: ProcessInfo.ThermalState) -> Bool {
+        state == .serious || state == .critical
+    }
+
     /// A 0...1 fraction as a rounded percentage, e.g. "12%".
     static func percent(_ fraction: Double) -> String {
         "\(Int((max(0, min(1, fraction)) * 100).rounded()))%"
