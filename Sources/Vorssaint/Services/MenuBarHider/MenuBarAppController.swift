@@ -68,24 +68,41 @@ final class MenuBarAppController: ObservableObject {
     /// are left out.
     var rows: [Row] {
         entries.compactMap { entry -> Row? in
-            let running = entry.members.compactMap {
-                NSRunningApplication.runningApplications(withBundleIdentifier: $0).first
-            }
-            let urls = entry.members.compactMap { id in
-                NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
-                    ?? running.first { $0.bundleIdentifier == id }?.bundleURL
-            }
-            guard let first = urls.first else { return nil }
-            let names = urls.map { url in
-                let name = FileManager.default.displayName(atPath: url.path)
-                return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
-            }
-            return Row(entry: entry, name: names.joined(separator: " + "),
-                       icon: NSWorkspace.shared.icon(forFile: first.path), isRunning: !running.isEmpty)
+            guard let url = Self.location(of: entry.id) else { return nil }
+            // A helper inside the app adds nothing to its name.
+            let others = entry.members.dropFirst().compactMap(Self.location).filter { !$0.path.hasPrefix(url.path + "/") }
+            var names: [String] = []
+            for name in ([url] + others).map(Self.name) where !names.contains(name) { names.append(name) }
+            return Row(entry: entry, name: names.joined(separator: " + "), icon: NSWorkspace.shared.icon(forFile: url.path),
+                       isRunning: entry.members.contains(where: Self.isRunning))
         }.sorted {
             $0.isRunning != $1.isRunning ? $0.isRunning
                 : $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
+    }
+
+    private static func location(of id: String) -> URL? {
+        guard let program = MenuBarAppList.program(id) else {
+            return NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+                ?? NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.bundleURL
+        }
+        guard FileManager.default.fileExists(atPath: program.path) else { return nil }
+        // An app that is not signed is listed by the executable inside it.
+        let contents = program.deletingLastPathComponent().deletingLastPathComponent()
+        let app = contents.deletingLastPathComponent()
+        return contents.lastPathComponent == "Contents" && app.pathExtension == "app" ? app : program
+    }
+
+    private static func name(_ url: URL) -> String {
+        let name = FileManager.default.displayName(atPath: url.path)
+        return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
+    }
+
+    private static func isRunning(_ id: String) -> Bool {
+        guard let program = MenuBarAppList.program(id) else {
+            return !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
+        }
+        return NSWorkspace.shared.runningApplications.contains { $0.executableURL?.path == program.path }
     }
 
     // MARK: - State

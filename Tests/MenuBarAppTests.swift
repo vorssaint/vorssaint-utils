@@ -49,12 +49,13 @@ enum MenuBarAppTests {
     }
 
     static func key(_ id: String) -> [String: Any] { ["bundle": ["_0": id]] }
+    static func program(_ url: String) -> [String: Any] { ["adhocBinary": ["_0": ["relative": url]]] }
 
     static func run(_ suite: TestSuite) {
         selection(suite)
         do {
             try format(suite)
-            try groups(suite)
+            try owners(suite)
             try recovery(suite)
             try failures(suite)
         } catch {
@@ -86,7 +87,8 @@ enum MenuBarAppTests {
             key("org.example.invalid"), ["isAllowed": 1],
             key("org.example.duplicate"), ["isAllowed": true],
             key("org.example.duplicate"), ["isAllowed": true],
-            ["adhocBinary": ["_0": "tool"]], ["isAllowed": true]
+            ["adhocBinary": ["_0": "tool"]], ["isAllowed": true],
+            key("org.example.moved"), ["isAllowed": true, "location": visible] as [String: Any]
         ]
         let store = try Store(original)
         suite.expect(store.switches == ["org.example.visible": true, "org.example.manual": false],
@@ -103,23 +105,34 @@ enum MenuBarAppTests {
         }
     }
 
-    private static func groups(_ suite: TestSuite) throws {
-        let host = key("org.host")
-        let record: [String: Any] = ["isAllowed": true, "menuItemLocations": [host, key("org.helper")]]
-        let pair = MenuBarAppList.groupKey("org.host", ["org.helper"])
-        let store = try Store([host, record])
-        suite.expect(store.switches == [pair: true], "a switch shared by two apps is offered once")
-        suite.expect(try store.apply([pair]).list.members(of: pair) == ["org.host", "org.helper"],
-                     "its row names every app it affects")
+    private static func owners(_ suite: TestSuite) throws {
+        let tool = "file:///usr/local/bin/tool"
+        // An editor whose switch last carried a tool run from its terminal, an
+        // app that shares its switch, and a tool with a switch of its own.
+        func record(_ items: [[String: Any]]) -> [String: Any] { ["isAllowed": true, "menuItemLocations": items] }
+        let store = try Store([key("org.editor"), record([program("file:///usr/bin/swift")]),
+                               key("org.host"), record([key("org.host"), key("org.helper")]),
+                               program(tool), record([program(tool)]), key("org.odd"), record([[:]])])
+        suite.expect(Set(store.switches.keys) == ["org.editor", "org.host", tool, "org.odd"],
+                     "every switch is offered by its owner, whatever it last carried")
+        let hidden = try store.apply(["org.editor", "org.host", tool])
+        suite.expect(store.switches == ["org.editor": false, "org.host": false, tool: false, "org.odd": true],
+                     "only the chosen switches change")
+        suite.expect(hidden.list.members(of: "org.host") == ["org.host", "org.helper"]
+                     && hidden.list.members(of: "org.editor") == ["org.editor"],
+                     "a row names the other apps its switch covers, not passing tools")
+
+        // Hidden switches still come back when what they carry changes.
+        try store.replace(Store.encode([key("org.editor"), ["isAllowed": false],
+                                        key("org.host"), ["isAllowed": false, "menuItemLocations": [key("org.new")]] as [String: Any],
+                                        program(tool), ["isAllowed": false]] as [Any]))
         try store.apply([])
-        suite.expect(store.switches == [pair: true], "the shared switch is restored")
-        let changed = MenuBarAppList.groupKey("org.host", ["org.other"])
-        try store.apply([changed])
-        suite.expect(store.switches == [pair: true] && store.owned.isEmpty,
-                     "a choice never carries over to a group with different apps")
-        for member in [key("com.apple.system"), key("com.vorssaint.utils.dev"), [:]] {
-            let unsafe = try Store([host, ["isAllowed": true, "menuItemLocations": [member]] as [String: Any]])
-            suite.expect(unsafe.switches.isEmpty, "a group with a protected or unknown member is left alone")
+        suite.expect(store.switches.values.allSatisfy { $0 }, "a switch is restored after an update changes its items")
+
+        let ours = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/Vorssaint").absoluteString
+        for member in [key("com.vorssaint.utils.dev"), program(ours)] {
+            let unsafe = try Store([key("org.editor"), record([member])])
+            suite.expect(unsafe.switches.isEmpty, "a switch that carries our own toggle is never offered")
         }
     }
 
