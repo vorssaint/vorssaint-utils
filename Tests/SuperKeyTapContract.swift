@@ -1382,6 +1382,49 @@ enum SuperKeyTapContract {
             }
         }
 
+        for unavailable in [0, 2, 3, 4, 5, 6, 100] {
+            let target = Keyboard(mapped: false)
+            let service = makeService([target])
+            target.afterWrite = {
+                target.afterWrite = nil
+                target.absentReads = unavailable
+            }
+            let activation = service.performMapping(true, source: .capsLock, generation: service.mappingGeneration)
+            if unavailable == 100 {
+                let pending = service.mappingStore.withLock { _, saved, _ in
+                    saved?.ids.isEmpty == true && saved?.unconfirmed?.id == target.registryID.uint64Value
+                }
+                suite.expect(pending == true && activation == .failed(.systemRefused)
+                             && service.performMapping(false, source: .capsLock, generation: nil) == .failed(.systemRefused),
+                             "an accepted but still invisible write stays pending without reporting a successful cleanup")
+            }
+            target.absentReads = 0
+            let cleanup = service.performMapping(false, source: .capsLock, generation: nil)
+            let restored = target.mapping == nil && !service.mappingStore.hasPending
+            let retry = service.performMapping(true, source: .capsLock, generation: service.mappingGeneration)
+            service.applyMapping(false, synchronously: true)
+            suite.expect(cleanup == .applied && restored && retry == .applied && target.mapping == nil,
+                         "cleanup and reactivation recover from \(unavailable) unavailable reads after a successful write")
+        }
+
+        for changed in [false, true] {
+            let board = Keyboard(mapped: false)
+            board.mapping = [external]
+            let service = makeService([board])
+            board.afterWrite = {
+                board.afterWrite = nil
+                board.unreadable = true
+            }
+            enable(service)
+            let pending = service.mappingStore.hasPending
+            board.unreadable = false
+            if changed { board.mapping = Keyboard.superMapping }
+            let store = SuperKeyMappingGuard.Store(directory: service.mappingStore.directory, boot: service.mappingStore.boot)
+            let recovered = SuperKeyMappingGuard.clear(store: store, token: nil, source: nil, access: service.keyboardAccess)
+            suite.expect(pending && recovered && !store.hasPending && board.mapping == (changed ? Keyboard.superMapping : [external]),
+                         "a fresh guard recovers only the complete written table and preserves unrelated changes")
+        }
+
         for refused in [true, false] {
             let board = Keyboard(mapped: false)
             let active = makeService([board])

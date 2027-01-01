@@ -253,7 +253,7 @@ final class MouseNavigationService: ObservableObject {
             native: native, excluded: excluded,
             frontPID: app.processIdentifier, panel: panel, receiver: receiver,
             owner: receiver.flatMap(WindowServerSupport.ownerProcessID(ofWindowID:)))
-        guard route != .native, let down = event.copy(), let tap = eventTap, tap.isActive else {
+        guard route != .native, let receiver, let down = event.copy(), let tap = eventTap, tap.isActive else {
             if !excluded { panelMonitor.retryIfNeeded(app.processIdentifier) }
             gestures.begin(buttonNumber, route: .native)
             return Unmanaged.passUnretained(event)
@@ -281,9 +281,10 @@ final class MouseNavigationService: ObservableObject {
             urlHandlers: urlHandlers, documentHandlers: documentHandlers)
     }
 
-    private enum MenuPressOutcome {
-        case pressed
-        case pressFailed(MouseNavigationKeys.Shortcut)
+    private let menuQueue = DispatchQueue(label: "com.vorssaint.mouse-navigation.menu", qos: .userInitiated)
+
+    private enum MenuLookup {
+        case found(AXUIElement, fallback: MouseNavigationKeys.Shortcut?)
         case missed(MouseNavigationMenuMiss)
     }
 
@@ -293,15 +294,15 @@ final class MouseNavigationService: ObservableObject {
     private struct SwallowedPress {
         let down: CGEvent
         let appPID: pid_t
-        let windowID: CGWindowID?
+        let windowID: CGWindowID
         let route: MouseNavigationSupport.Route
         let started = ProcessInfo.processInfo.systemUptime
+        var deadline: TimeInterval { started + MouseNavigationSupport.Route.menuLifetime }
+        /// How long the app in front took to answer for its menus.
+        var searched: TimeInterval = 0
 
         var isCurrent: Bool {
-            let age = ProcessInfo.processInfo.systemUptime - started
-            // Allow for the existing menu traversal, but never replay a
-            // queued click after the app has been stalled.
-            return age < (route == .menu ? 0.75 : 0.25)
+            route.isCurrent(age: ProcessInfo.processInfo.systemUptime - started, searched: searched)
                 && NSWorkspace.shared.frontmostApplication?.processIdentifier == appPID
         }
     }
@@ -310,22 +311,22 @@ final class MouseNavigationService: ObservableObject {
     /// the command may sit on, most likely first.
     private struct MenuSearch {
         let shortcuts: [MouseNavigationKeys.Shortcut]
+        let deadline: TimeInterval
         var visited = 0
-        /// Per shortcut, the first item carrying it that read enabled.
-        var enabledMatches: [AXUIElement?]
-        /// Per shortcut, every item carrying it that read disabled.
-        var disabledMatches: [[AXUIElement]]
+        var matches: [MouseNavigationSupport.MenuMatches<AXUIElement>]
         /// False once a question timed out or the cap cut the search short.
         var answeredInFull = true
 
-        init(shortcuts: [MouseNavigationKeys.Shortcut]) {
+        init(shortcuts: [MouseNavigationKeys.Shortcut], deadline: TimeInterval) {
             self.shortcuts = shortcuts
-            enabledMatches = Array(repeating: nil, count: shortcuts.count)
-            disabledMatches = Array(repeating: [], count: shortcuts.count)
+            self.deadline = deadline
+            matches = Array(repeating: .init(), count: shortcuts.count)
         }
 
         /// An enabled item under the most likely shortcut cannot be beaten.
-        var isSettled: Bool { enabledMatches.isEmpty || enabledMatches[0] != nil }
+        var isSettled: Bool {
+            matches.isEmpty || matches[0].enabled != nil || ProcessInfo.processInfo.systemUptime >= deadline
+        }
     }
 
     private func perform(_ direction: MouseNavigationDirection, press: SwallowedPress,
@@ -346,73 +347,95 @@ final class MouseNavigationService: ObservableObject {
         }
         // A dialog that appeared after a menu press must not inherit it.
         guard focus?.panel == nil else { return }
-        switch pressMenuItem(shortcuts: MouseNavigationKeys.candidates(for: direction), in: app, press: press) {
-        case .pressed:
-            return
-        case .pressFailed(let shortcut):
-            guard let focus, let windowID = press.windowID, focus.windowID == windowID else { return }
-            panelMonitor.verify(press.appPID) { [weak self, weak eventTap] current in
-                guard let self, let eventTap, eventTap === self.eventTap, eventTap.isActive,
-                      press.isCurrent, let current, current.panel == nil, current.windowID == windowID,
-                      CFEqual(focus.element, current.element),
-                      let pointer = CGEvent(source: nil)?.location,
-                      FocusFollowsMouseService.receivingWindow(at: pointer) == windowID,
-                      WindowServerSupport.ownerProcessID(ofWindowID: windowID) == press.appPID,
-                      !MouseAppExceptions.shared.excludesActionTarget(.navigation, at: pointer) else { return }
-                self.postCommand(shortcut, for: press)
+        let shortcuts = MouseNavigationKeys.candidates(for: direction)
+        // Keep slow menu reads off the tap's run loop. Queue time still counts
+        // against the original press, even when another lookup is in progress.
+        menuQueue.async { [weak self, weak eventTap] in
+            let start = ProcessInfo.processInfo.systemUptime
+            guard press.route.isCurrent(age: start - press.started, searched: 0) else { return }
+            let result = Self.lookupMenuItem(shortcuts: shortcuts, pid: press.appPID, deadline: press.deadline)
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            DispatchQueue.main.async { [weak self, weak eventTap] in
+                guard let self, let eventTap, self.eventTap === eventTap, eventTap.isActive else { return }
+                var checked = press
+                checked.searched = elapsed
+                guard checked.isCurrent else { return }
+                self.finishMenuLookup(result, press: checked, focus: focus)
             }
-        case .missed(let miss):
-            // No verified Back or Forward in this app. Posting the shortcut
-            // blindly is not an option: the same keys deeper in other menus are
-            // editing commands (shift code left, rearrange layers) and a stray
-            // side click must never touch the document.
-            // One reading of the pointer serves both the check and the click, so
-            // the click lands where the check looked.
-            guard let pointer = CGEvent(source: nil)?.location,
-                  MouseNavigationSupport.returnsClick(
-                      miss: miss,
-                      appStillInFront: press.isCurrent,
-                      pressedOverApp: press.windowID.flatMap(WindowServerSupport.ownerProcessID(ofWindowID:))
-                          == app.processIdentifier,
-                      pointerOverApp: Self.receivingProcess(at: pointer) == app.processIdentifier)
-            else { return }
-            handBack(press, at: pointer)
         }
     }
 
-    /// Prefer the app's actual menu item. This preserves app-specific
-    /// behavior, and the shortcuts looked for are the ones this keyboard
-    /// carries. One look through the menus serves all of them. The synthetic
-    /// shortcut below is only a fallback when an item that read enabled
-    /// refuses AXPress.
-    private func pressMenuItem(shortcuts: [MouseNavigationKeys.Shortcut],
-                               in app: NSRunningApplication, press: SwallowedPress) -> MenuPressOutcome {
-        let application = AXUIElementCreateApplication(app.processIdentifier)
-        // A busy target must not hold Vorssaint's main thread for AX's
-        // multi-second default timeout. Child menu elements get the same
-        // bound as they are traversed below.
-        AXUIElementSetMessagingTimeout(application, 0.35)
-        var search = MenuSearch(shortcuts: shortcuts)
+    private func finishMenuLookup(_ result: MenuLookup, press: SwallowedPress,
+                                  focus: MouseNavigationPanelMonitor.Focus?) {
+        switch result {
+        case let .found(item, fallback):
+            guard let focus else { return }
+            verifyMenuTarget(press, focus: focus) { [weak self] in
+                guard let self, Self.prepare(item, deadline: press.deadline) else { return }
+                let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
+                // A timeout can mean the command already ran. Never send it twice.
+                guard result != .success, result != .cannotComplete, let fallback, press.isCurrent else { return }
+                self.verifyMenuTarget(press, focus: focus) { [weak self] in
+                    guard let pointer = CGEvent(source: nil)?.location,
+                          FocusFollowsMouseService.receivingWindow(at: pointer) == press.windowID,
+                          !MouseAppExceptions.shared.excludesActionTarget(.navigation, at: pointer) else { return }
+                    self?.postCommand(fallback, for: press)
+                }
+            }
+        case .missed(let miss):
+            // An app without either command may handle the raw button. Never
+            // replay it onto another window, even one owned by the same app.
+            guard miss == .absent else { return }
+            verifyMenuTarget(press, focus: focus) { [weak self] in
+                guard let pointer = CGEvent(source: nil)?.location,
+                      MouseNavigationSupport.returnsClick(
+                          miss: miss,
+                          appStillInFront: press.isCurrent,
+                          pressedOverApp: WindowServerSupport.ownerProcessID(ofWindowID: press.windowID) == press.appPID,
+                          pointerOverApp: FocusFollowsMouseService.receivingWindow(at: pointer) == press.windowID),
+                      !MouseAppExceptions.shared.excludesActionTarget(.navigation, at: pointer)
+                else { return }
+                self?.handBack(press, at: pointer)
+            }
+        }
+    }
+
+    /// The app can still be in front with a different document or sheet focused.
+    private func verifyMenuTarget(_ press: SwallowedPress, focus: MouseNavigationPanelMonitor.Focus?,
+                                  then action: @escaping () -> Void) {
+        panelMonitor.verify(press.appPID, asksAgain: false) { [weak self, weak eventTap] current in
+            guard let self, let eventTap, eventTap === self.eventTap, eventTap.isActive,
+                  WindowServerSupport.ownerProcessID(ofWindowID: press.windowID) == press.appPID,
+                  !MouseAppExceptions.shared.excludesActionTarget(.navigation, at: press.down.location),
+                  press.isCurrent else { return }
+            // Only a raw click can reach this check without an initial focus.
+            // Preserve it for apps that expose no focused window on either read.
+            if let focus {
+                guard focus.stillTargetsMenu(current, receiver: press.windowID) else { return }
+            } else if current != nil { return }
+            action()
+        }
+    }
+
+    private static func lookupMenuItem(shortcuts: [MouseNavigationKeys.Shortcut],
+                                       pid: pid_t, deadline: TimeInterval) -> MenuLookup {
+        let application = AXUIElementCreateApplication(pid)
+        var search = MenuSearch(shortcuts: shortcuts, deadline: deadline)
         if let menuBar: AXUIElement = attribute(kAXMenuBarAttribute, from: application, search: &search) {
             findMenuItems(in: menuBar, depth: 0, search: &search)
         }
-        guard let target = MouseNavigationSupport.itemToPress(enabled: search.enabledMatches,
-                                                              disabled: search.disabledMatches,
+        guard ProcessInfo.processInfo.systemUptime < deadline else { return .missed(.unanswered) }
+        guard let target = MouseNavigationSupport.itemToPress(enabled: search.matches.map(\.enabled),
+                                                              disabled: search.matches.map(\.unconfirmed),
                                                               searchedInFull: search.answeredInFull) else {
             return .missed(MouseNavigationSupport.miss(
-                sawDisabledItem: search.disabledMatches.contains { !$0.isEmpty },
+                sawDisabledItem: search.matches.contains { !$0.unconfirmed.isEmpty },
                 answeredInFull: search.answeredInFull))
         }
-        guard press.isCurrent else { return .missed(.unanswered) }
-        guard AXUIElementPerformAction(target.item, kAXPressAction as CFString) == .success else {
-            // Only an item that read enabled falls back to its shortcut. One
-            // that read disabled may really be off.
-            return target.readEnabled ? .pressFailed(shortcuts[target.shortcut]) : .missed(.disabled)
-        }
-        return .pressed
+        return .found(target.item, fallback: target.readEnabled ? shortcuts[target.shortcut] : nil)
     }
 
-    private func findMenuItems(in element: AXUIElement, depth: Int, search: inout MenuSearch) {
+    private static func findMenuItems(in element: AXUIElement, depth: Int, search: inout MenuSearch) {
         // Depth 3 is a direct item of a top level menu (bar, bar item, menu,
         // item). Back and Forward always live there (Go, History); the same
         // key equivalents inside submenus belong to editing commands and are
@@ -423,7 +446,6 @@ final class MouseNavigationService: ObservableObject {
             return
         }
         search.visited += 1
-        AXUIElementSetMessagingTimeout(element, 0.35)
 
         let command: String? = attribute(kAXMenuItemCmdCharAttribute, from: element, search: &search)
         let modifiers: NSNumber? = attribute(kAXMenuItemCmdModifiersAttribute, from: element, search: &search)
@@ -433,11 +455,7 @@ final class MouseNavigationService: ObservableObject {
                                                     menuModifiers: modifiers?.uint32Value,
                                                     character: shortcut.character,
                                                     modifiers: shortcut.menuModifiers) {
-            if enabled?.boolValue != false {
-                if search.enabledMatches[index] == nil { search.enabledMatches[index] = element }
-            } else {
-                search.disabledMatches[index].append(element)
-            }
+            search.matches[index].record(element, enabled: enabled?.boolValue)
         }
 
         // Items at the depth cap cannot host a match below them; skipping
@@ -445,11 +463,21 @@ final class MouseNavigationService: ObservableObject {
         guard depth < 3 else { return }
         let children: [AXUIElement] = attribute(kAXChildrenAttribute, from: element, search: &search) ?? []
         for child in children {
+            if search.isSettled { break }
             findMenuItems(in: child, depth: depth + 1, search: &search)
         }
     }
 
-    private func attribute<T>(_ name: String, from element: AXUIElement, search: inout MenuSearch) -> T? {
+    private static func prepare(_ element: AXUIElement, deadline: TimeInterval) -> Bool {
+        let timeout = Float(min(0.35, deadline - ProcessInfo.processInfo.systemUptime))
+        return timeout > 0 && AXUIElementSetMessagingTimeout(element, timeout) == .success
+    }
+
+    private static func attribute<T>(_ name: String, from element: AXUIElement, search: inout MenuSearch) -> T? {
+        guard prepare(element, deadline: search.deadline) else {
+            search.answeredInFull = false
+            return nil
+        }
         var value: CFTypeRef?
         let error = AXUIElementCopyAttributeValue(element, name as CFString, &value)
         // Only a value, or a plain statement that there is none, answers the
@@ -461,13 +489,6 @@ final class MouseNavigationService: ObservableObject {
         }
         guard error == .success else { return nil }
         return value as? T
-    }
-
-    /// The process whose window a click at `point` would reach, found the
-    /// way AppKit routes clicks, so a panel above the app counts as the panel.
-    private static func receivingProcess(at point: CGPoint) -> pid_t? {
-        FocusFollowsMouseService.receivingWindow(at: point)
-            .flatMap(WindowServerSupport.ownerProcessID(ofWindowID:))
     }
 
     /// Puts a swallowed side click back for an app with no Back or Forward to

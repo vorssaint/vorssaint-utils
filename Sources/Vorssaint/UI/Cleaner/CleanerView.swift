@@ -17,11 +17,13 @@ struct CleanupPresentation: ViewModifier {
             .background {
                 if !preview {
                     WindowVisibilityReader(includeOccluded: true) { visible in
+                        Permissions.shared.setDiskSurface(id, visible: visible)
                         presentations.update(id, visible: visible, dismissSuccess: dismissSuccess)
                     }
                 }
             }
             .onDisappear {
+                Permissions.shared.setDiskSurface(id, visible: false)
                 presentations.update(id, visible: false, dismissSuccess: dismissSuccess)
             }
     }
@@ -305,7 +307,7 @@ struct CleanerView: View {
             // the panel gets this one-line home so the feature is findable
             // without opening Settings.
             if compact, whatsAppEnabled { whatsAppCard }
-            if !permissions.fullDiskAccess {
+            if !permissions.fullDiskAccess, !permissions.diskAccessIsUnknown {
                 FullDiskAccessNote(compact: compact).frame(maxWidth: 380)
             }
             if !compact { Spacer() }

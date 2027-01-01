@@ -72,6 +72,9 @@ final class RecentCaptureService: ObservableObject {
         let anchor = NSApp.keyWindow?.isVisible == true ? NSApp.keyWindow : nil
         let panel = ensurePanel()
         reload()
+        // The panel is kept between openings, so its view doesn't appear again.
+        // Anything copied since the last one would make Copy refuse.
+        prepareForCopy()
         position(panel, over: anchor)
         installPanelMonitors(for: panel)
         panel.alphaValue = 0

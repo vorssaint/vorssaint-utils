@@ -184,15 +184,15 @@ enum TransientPasteTests {
         if #available(macOS 15.4, *) { accessCases = ["ask", "deny", "default"] }
         #endif
         let lane = GeneralPasteboardAccess.shared
-        let successes = ["paste", "empty board", "after paste copy", "background", "default"]
+        let successes = ["paste", "empty board", "after paste copy", "background", "busy main thread", "default"]
         for scenario in ["paste", "empty board", "early copy", "later copy", "before write copy",
                          "during write copy", "failure with copy", "after paste copy", "write refused",
                          "reopen", "lose focus", "reuse PID", "alert", "key failure", "last instant",
                          "secure input", "layout change", "layout change and copy",
-                         "last instant copy", "background", "quit during write", "modifier returns"] + markers + accessCases {
+                         "last instant copy", "background", "busy main thread", "quit during write", "modifier returns"] + markers + accessCases {
             access = scenario
             GlobalShortcut.refreshLayoutLabels(layoutData: us)
-            lane.background = scenario == "background"
+            lane.background = scenario == "background" || scenario == "busy main thread"
             lane.finalCheckFinished = false
             let provider = PromisedImage()
             let first = NSPasteboardItem()
@@ -242,6 +242,8 @@ enum TransientPasteTests {
                     if scenario.hasSuffix("copy") { copy() }
                 }
                 if scenario == "secure input" { secureInput = true }
+                // Runs twice, once for each key, before the checks get a turn.
+                if scenario == "busy main thread" { DispatchQueue.main.async { Thread.sleep(forTimeInterval: 0.15) } }
                 if scenario == "modifier returns" { CGEventSource.held = .maskCommand }
                 if scenario == "last instant" { current = false }
                 if scenario == "last instant copy" { copy() }
@@ -275,7 +277,7 @@ enum TransientPasteTests {
                 suite.expect(CGEvent.destinations.isEmpty && failed == 1,
                              "no history paste after \(scenario), reported once")
             }
-            if scenario == "background" {
+            if lane.background {
                 request.cancel()
                 host.finishHistoryRestoreBeforeTermination()
                 suite.expect(pasteboard.string(forType: .string) == "previous",

@@ -349,6 +349,31 @@ enum ShelfDragCompletionTests {
             let b = item(second, bookmark: try second.bookmarkData())
             let service = Context.Service.shared
             let workspace = Context.NSWorkspace.shared
+            for choice in ["cancel", "replace again", "accept"] {
+                let url = root.appendingPathComponent("\(UUID()).txt")
+                try Data("old".utf8).write(to: url)
+                let original = item(url, bookmark: ShelfFileResolution.bookmark(for: url))
+                service.items = [original]
+                let tile = Context.Tile(item: original)
+                try fm.removeItem(at: url)
+                try Data("new".utf8).write(to: url)
+                var prompted = false
+                service.confirmReplacement = { proposed in
+                    prompted = proposed == url
+                    if choice == "replace again" { try? Data("third".utf8).write(to: url, options: .atomic) }
+                    return choice != "cancel"
+                }
+                click(tile, 1)
+                click(tile, 2)
+                finishClicks(suite)
+                let accepted = choice == "accept"
+                suite.expect(prompted && (accepted ? workspace.openedFile(url) : workspace.openedURLs.isEmpty)
+                             && service.replacements.map(\.id) == (accepted ? [original.id] : []),
+                             "only explicit consent for the same replacement can open and renew a tile (\(choice))")
+                workspace.openedURLs = []
+                service.replacements = []
+            }
+            service.confirmReplacement = { _ in false }
             service.items = [a, b]
             service.selection = [a.id]
             let window = Context.window()

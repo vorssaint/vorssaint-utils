@@ -269,7 +269,7 @@ enum SettingsFileTests {
             // Both entry points start with the same two local markers and a
             // slider at 200%. A marked file's 200% used to mean only 2x.
             for xdg in [false, true] {
-                defaults.set(settings[volumes], forKey: volumes)
+                Defaults.storeAppVolumePositions(settings[volumes] as? [String: Double] ?? [:], set: defaults.set)
                 Defaults.register(in: defaults)
                 suite.expectClose(gain("boost"), 4, "a newly selected 200% survives registration")
                 if xdg {
@@ -287,10 +287,10 @@ enum SettingsFileTests {
                 roundTrip(2)
             }
         }
-        defaults.set(["boost": 2.0], forKey: volumes)
+        Defaults.storeAppVolumePositions(["boost": 2.0], set: defaults.set)
         roundTrip(4)
         suite.expect(Backup.writeConfigFile(to: file, from: defaults), "the current boost exports as a gain")
-        defaults.set(["boost": 1.0], forKey: volumes)
+        Defaults.storeAppVolumePositions(["boost": 1.0], set: defaults.set)
         launch()
         launch()
         suite.expectClose(gain("boost"), 4, "an explicit 4x gain survives two XDG launches")

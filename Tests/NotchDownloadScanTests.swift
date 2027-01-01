@@ -20,7 +20,8 @@ enum NotchDownloadScanTests {
         var rescan = false
         var folderUnavailable = false
         var onArrival: ((NotchDownloadItem) -> Void)?
-        var onFailure: (() -> Void)?
+        var failures = 0
+        lazy var onFailure: (() -> Void)? = { [weak self] in self?.failures += 1 }
         var refreshes = 0
         func watch(_ url: URL, directory: Bool) -> DispatchSourceFileSystemObject? { nil }
         func scheduleScan() {}
@@ -35,9 +36,22 @@ enum NotchDownloadScanTests {
     }
 
     static func run(_ suite: TestSuite, folder: URL) throws {
+        // Each scan has its own directory, queue and observer. Their real
+        // two-second completion windows can overlap without sharing evidence.
+        let cases = ["before", "after", "cancelled", "unknown", "stopped"].map { ($0, Service()) }
+        defer {
+            for (_, service) in cases { service.stop(); service.queue.sync {} }
+        }
+        for (completion, service) in cases {
+            try archive(suite, folder: folder, completion: completion, service: service)
+        }
+        let deadline = Date().addingTimeInterval(2.2)
         try concurrentDownloads(suite, folder: folder)
-        for completion in ["before", "after", "cancelled", "unknown", "stopped"] {
-            try archive(suite, folder: folder, completion: completion)
+        RunLoop.main.run(until: deadline)
+        for (completion, service) in cases {
+            let expected = completion == "cancelled" || completion == "unknown" ? 1 : 0
+            suite.expect(service.failures == expected,
+                         "\(completion): only this transfer's proven success or an invalidated generation suppresses failure")
         }
     }
 
@@ -60,33 +74,27 @@ enum NotchDownloadScanTests {
         service.folder = root
         service.partials = NotchDownloadSupport.scanFolder(root)?.partials ?? [:]
         var arrivals = 0
-        var failures = 0
         service.onArrival = { _ in arrivals += 1 }
-        service.onFailure = { failures += 1 }
         defer { service.stop(); service.queue.sync {} }
         try FileManager.default.moveItem(at: success, to: success.deletingPathExtension())
         try FileManager.default.removeItem(at: cancelled)
         service.scan()
-        suite.expect(wait { arrivals == 1 && failures == 1 },
+        suite.expect(wait { arrivals == 1 && service.failures == 1 },
                      "one completed download cannot suppress another download's cancellation in the same scan")
         suite.expect(service.partials.isEmpty && service.finished.count == 1,
                      "the scan retires both partials while retaining only the successful arrival")
     }
 
-    private static func archive(_ suite: TestSuite, folder: URL, completion: String) throws {
+    private static func archive(_ suite: TestSuite, folder: URL, completion: String, service: Service) throws {
         let root = folder.appendingPathComponent("archive-\(completion)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         let package = root.appendingPathComponent("archive.zip.download", isDirectory: true)
         try FileManager.default.createDirectory(at: package, withIntermediateDirectories: false)
         try Data([1]).write(to: package.appendingPathComponent("archive.zip"))
-        let service = Service()
         service.folder = root
         service.partials = NotchDownloadSupport.scanFolder(root)?.partials ?? [:]
         let observer = NotchDownloadProgressObserver(folder: root, queue: service.queue) { _, _ in }
         service.progressObserver = observer
-        var failures = 0
-        service.onFailure = { failures += 1 }
-        defer { service.stop(); service.queue.sync {} }
         let progress = Progress(totalUnitCount: 10)
         progress.kind = .file
         progress.fileOperationKind = .downloading
@@ -112,10 +120,5 @@ enum NotchDownloadScanTests {
                      "\(completion): the folder scan sees the missing package")
         if completion == "after" { finish() }
         if completion == "stopped" { service.stop() }
-        let deadline = Date().addingTimeInterval(2.2)
-        _ = wait { Date() >= deadline }
-        let expected = completion == "cancelled" || completion == "unknown" ? 1 : 0
-        suite.expect(failures == expected,
-                     "\(completion): only this transfer's proven success or an invalidated generation suppresses failure")
     }
 }

@@ -340,6 +340,33 @@ enum ClaudeAccountProfileTests {
         try manager.removeItem(at: desktop)
         try manager.moveItem(at: moved, to: desktop)
 
+        // Dotfile managers keep the real file elsewhere and link it.
+        let dotfiles = home.appending(path: "dotfiles", directoryHint: .isDirectory)
+        let kept = dotfiles.appending(path: "claude.json")
+        try manager.createDirectory(at: dotfiles, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try manager.moveItem(at: metadata, to: kept)
+        try manager.createSymbolicLink(at: metadata, withDestinationURL: kept)
+        suite.expect(refresh(host) == [30, 50] && host.claudeIdentity?.account == "personal"
+                        && AgentClaudeAppUsage.lastCheck(home: home) == host.store.limits[.claude]?.observedAt,
+                     "the default login is read through a link to the owner's own file")
+        try saveAccount("renamed", to: kept)
+        suite.expect(refresh(host) == [30, 50] && host.claudeIdentity?.account == "renamed",
+                     "a change to the linked file is noticed although the link stays the same")
+        try manager.setAttributes([.posixPermissions: 0o660], ofItemAtPath: kept.path)
+        suite.expect(refresh(host).isEmpty && host.claudeIdentity == nil,
+                     "a linked file writable by others is refused like a regular one")
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: kept.path)
+        try manager.removeItem(at: metadata)
+        try manager.createSymbolicLink(at: metadata, withDestinationURL: dotfiles)
+        suite.expect(refresh(host).isEmpty && host.claudeIdentity == nil, "a link to a folder is not a login")
+        try manager.removeItem(at: metadata)
+        try manager.createSymbolicLink(at: metadata, withDestinationURL: home.appending(path: "missing"))
+        suite.expect(refresh(host).isEmpty && AgentClaudeAppUsage.lastCheck(home: home) == nil,
+                     "a link that leads nowhere is not taken for a signed-out login")
+        try manager.removeItem(at: metadata)
+        try manager.moveItem(at: kept, to: metadata)
+        try saveAccount("personal", to: metadata)
+
         let partial = Data(#"{"oauthAccount":{"accountUuid":"personal"}}"#.utf8)
         try partial.write(to: metadata)
         suite.expect(refresh(host).isEmpty && host.claudeIdentity?.account == "personal"
