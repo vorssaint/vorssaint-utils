@@ -441,6 +441,8 @@ final class ScreenshotSelectionController {
                 self.finish(.cancelled)
             case kVK_Return, kVK_ANSI_KeypadEnter:
                 self.confirmSelectionWithKeyboard()
+            case kVK_Tab where !inNotch && event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty:
+                self.selectMonotoneArea()
             case kVK_Space:
                 if let panel = self.panelUnderMouse(), panel.overlayView.isDragging {
                     // Holding Space moves the in-progress selection.
@@ -620,7 +622,10 @@ final class ScreenshotSelectionController {
     // MARK: - Confirmations (called by the views)
 
     private func confirmSelectionWithKeyboard() {
-        if isPickingColor {
+        if !isPickingColor, let panel = panelUnderMouse(),
+           let proposed = panel.overlayView.proposedSelection {
+            confirmRegion(proposed, on: panel)
+        } else if isPickingColor {
             guard acceptsCaptureInput, !panels.contains(where: { $0.overlayView.isDragging }),
                   let panel = panelUnderMouse() else { return }
             let location = currentPointerLocation ?? NSEvent.mouseLocation
@@ -629,6 +634,64 @@ final class ScreenshotSelectionController {
             confirmColor(at: point, on: panel)
         } else if acceptsWindowClick {
             captureFullDisplayUnderMouse()
+        }
+    }
+
+    /// Tab proposes the flat-colored area under the pointer, such as a button,
+    /// a field or a panel, as the selection; Return captures it and a click
+    /// starts over. The search runs on the still the panel already holds,
+    /// or on a one-off snapshot when the screen is live, and off the main
+    /// thread, since a whole flat background is millions of pixels.
+    private func selectMonotoneArea(loadingSnapshot: Bool = true) {
+        guard acceptsCaptureInput, !isPickingColor,
+              !panels.contains(where: { $0.overlayView.isDragging }),
+              let panel = panelUnderMouse() else { return }
+        guard let image = panel.frozenImage ?? panel.overlayView.loupeImage else {
+            guard loadingSnapshot else { return }
+            // Same snapshot the live loupe takes, kept for the loupe too.
+            let generation = sourceGeneration
+            let hideWindows = hideVorssaintWindows
+            let excludedIDs = captureExcludedWindowIDs
+            Task { @MainActor [weak self] in
+                let images = await ScreenshotCaptureEngine.captureAllDisplays(
+                    includePointer: false,
+                    hideVorssaintWindows: hideWindows,
+                    protectedWindowIDs: excludedIDs)
+                guard let self, !self.finished, self.sourceGeneration == generation else { return }
+                for panel in self.panels {
+                    panel.overlayView.updateLoupeImage(images[panel.displayID])
+                }
+                self.selectMonotoneArea(loadingSnapshot: false)
+            }
+            return
+        }
+        let location = currentPointerLocation ?? NSEvent.mouseLocation
+        let viewPoint = CGPoint(x: location.x - panel.screenFrame.minX,
+                                y: panel.screenFrame.maxY - location.y)
+        let viewSize = panel.screenFrame.size
+        let imageSize = CGSize(width: image.width, height: image.height)
+        let seed = ScreenshotSupport.imagePixelPoint(fromView: viewPoint,
+                                                     viewSize: viewSize,
+                                                     imageSize: imageSize)
+        let generation = sourceGeneration
+        Task { @MainActor [weak self, weak panel] in
+            let pixelRect = await Task.detached(priority: .userInitiated) { () -> CGRect? in
+                guard let pixels = ScreenshotSupport.monotonePixels(of: image) else { return nil }
+                return ScreenshotSupport.monotoneRegion(pixels: pixels,
+                                                        width: image.width,
+                                                        height: image.height,
+                                                        seed: (x: Int(seed.x), y: Int(seed.y)),
+                                                        tolerance: ScreenshotSupport.monotoneTolerance)
+            }.value
+            guard let self, let panel, let pixelRect, self.acceptsCaptureInput,
+                  self.sourceGeneration == generation,
+                  !panel.overlayView.isDragging else { return }
+            let scaleX = viewSize.width / imageSize.width
+            let scaleY = viewSize.height / imageSize.height
+            panel.overlayView.propose(CGRect(x: pixelRect.minX * scaleX,
+                                             y: pixelRect.minY * scaleY,
+                                             width: pixelRect.width * scaleX,
+                                             height: pixelRect.height * scaleY))
         }
     }
 
@@ -1093,6 +1156,18 @@ private final class ScreenshotOverlayView: NSView {
 
     var isDragging: Bool { dragOrigin != nil }
 
+    /// The area Tab found, shown like a dragged selection until Return
+    /// captures it or the next press replaces it.
+    private(set) var proposedSelection: CGRect?
+
+    func propose(_ rect: CGRect) {
+        let clamped = ScreenshotSupport.clamp(rect, to: bounds)
+        guard clamped.width >= 2, clamped.height >= 2 else { return }
+        proposedSelection = clamped
+        selection = clamped
+        needsDisplay = true
+    }
+
     /// A surface whose session is over answers nothing, so the rest of a
     /// gesture can neither reach a controller that is gone nor start a second
     /// capture behind the one already running.
@@ -1189,7 +1264,7 @@ private final class ScreenshotOverlayView: NSView {
         let width = min(screenCaptureOptions == nil ? 680 : 620,
                         max(280, bounds.width - 32))
         let height: CGFloat = screenCaptureOptions != nil
-            ? (screenCaptureOptions?.showsCaptureMenu == false ? 82 : 146)
+            ? (screenCaptureOptions?.showsCaptureMenu == false ? 92 : 156)
             : 72
         guideHost.frame = CGRect(x: bounds.midX - width / 2,
                                  y: bounds.maxY - height - 32,
@@ -1269,6 +1344,7 @@ private final class ScreenshotOverlayView: NSView {
     func captureToolDidChange() {
         dragOrigin = nil
         selection = .zero
+        proposedSelection = nil
         hoveredWindow = nil
         refreshGuideVisibility()
         refreshCaptureGuide()
@@ -1337,6 +1413,7 @@ private final class ScreenshotOverlayView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         pointerIsInside = true
         hoverPoint = point
+        proposedSelection = nil
         dragOrigin = point
         controller?.setSelectionInProgress(true)
         lastDragPoint = point
@@ -1965,8 +2042,8 @@ private struct CaptureGuideView: View {
                 Text(subtitle)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             Spacer(minLength: 8)
             HStack(spacing: 7) {
@@ -1979,6 +2056,7 @@ private struct CaptureGuideView: View {
                 }
                 CaptureKeyHint(key: loupeEnabled ? "Z on" : "Z",
                                icon: "plus.magnifyingglass")
+                CaptureKeyHint(key: "⇥", icon: "square.dashed.inset.filled")
                 if loupeEnabled {
                     CaptureKeyHint(key: "C", icon: "doc.on.doc")
                 }
@@ -2077,6 +2155,7 @@ private struct UnifiedCaptureGuideContent: View {
                 }
                 CaptureKeyHint(key: loupeEnabled ? "Z on" : "Z",
                                icon: "plus.magnifyingglass")
+                CaptureKeyHint(key: "⇥", icon: "square.dashed.inset.filled")
                 if loupeEnabled {
                     CaptureKeyHint(key: "C", icon: "doc.on.doc")
                 }
@@ -2085,12 +2164,13 @@ private struct UnifiedCaptureGuideContent: View {
                 }
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .frame(minHeight: 30)
         .background(CaptureChromeBackdrop(material: .ultraThinMaterial,
-                                          shape: Capsule(style: .continuous)))
+                                          shape: RoundedRectangle(cornerRadius: 15, style: .continuous)))
         .overlay {
-            Capsule(style: .continuous)
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
         }
         .shadow(color: .black.opacity(0.16), radius: 10, y: 4)

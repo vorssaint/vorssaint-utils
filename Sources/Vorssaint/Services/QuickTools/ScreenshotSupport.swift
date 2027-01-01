@@ -2599,6 +2599,75 @@ enum ScreenshotSupport {
         return CGPoint(x: dx * step, y: dy * step)
     }
 
+    /// How far, per 8-bit channel, a pixel may stray from the one under the
+    /// pointer and still belong to the same flat area: enough for faint
+    /// gradients and compression noise, short of a visible edge.
+    static let monotoneTolerance = 8
+
+    /// The bounding box, in image pixels, of the flat-colored area around
+    /// `seed`: every pixel reachable through edge-sharing neighbours whose
+    /// channels all stay within `tolerance` of the seed's. Pixels are packed
+    /// RGBA, one per UInt32, row by row. A single pixel or a line is no area
+    /// worth capturing, so anything thinner than 2 × 2 returns nil.
+    static func monotoneRegion(pixels: [UInt32],
+                               width: Int,
+                               height: Int,
+                               seed: (x: Int, y: Int),
+                               tolerance: Int) -> CGRect? {
+        guard width > 0, height > 0, pixels.count >= width * height,
+              (0..<width).contains(seed.x), (0..<height).contains(seed.y) else { return nil }
+        let reference = pixels[seed.y * width + seed.x]
+        func matches(_ pixel: UInt32) -> Bool {
+            for shift in stride(from: 0, to: 32, by: 8) {
+                let a = Int((pixel >> UInt32(shift)) & 0xFF)
+                let b = Int((reference >> UInt32(shift)) & 0xFF)
+                if abs(a - b) > tolerance { return false }
+            }
+            return true
+        }
+        var visited = [Bool](repeating: false, count: width * height)
+        var stack = [seed.y * width + seed.x]
+        visited[stack[0]] = true
+        var minX = seed.x, maxX = seed.x, minY = seed.y, maxY = seed.y
+        while let index = stack.popLast() {
+            let x = index % width, y = index / width
+            minX = min(minX, x); maxX = max(maxX, x)
+            minY = min(minY, y); maxY = max(maxY, y)
+            func visit(_ next: Int) {
+                guard !visited[next], matches(pixels[next]) else { return }
+                visited[next] = true
+                stack.append(next)
+            }
+            if x > 0 { visit(index - 1) }
+            if x < width - 1 { visit(index + 1) }
+            if y > 0 { visit(index - width) }
+            if y < height - 1 { visit(index + width) }
+        }
+        guard maxX > minX, maxY > minY else { return nil }
+        return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+    }
+
+    /// The image's pixels in the packing `monotoneRegion` reads, top row first.
+    static func monotonePixels(of image: CGImage) -> [UInt32]? {
+        let width = image.width, height = image.height
+        guard width > 0, height > 0 else { return nil }
+        var pixels = [UInt32](repeating: 0, count: width * height)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                    | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        return drawn ? pixels : nil
+    }
+
     /// The square of source pixels a loupe magnifies. The two loupes centre on
     /// different things and therefore need opposite parities.
     ///
