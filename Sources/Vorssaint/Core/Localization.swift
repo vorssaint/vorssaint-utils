@@ -486,6 +486,7 @@ struct Strings {
     let cutSomeFailed: String
     let cutMovingTitle: String
     let cutMovingCountFormat: String      // + position, total
+    let cutQueuedCountFormat: String      // + count
 
     // MARK: Feature — quit on last window close
     let autoQuitName: String
@@ -1676,6 +1677,7 @@ extension Strings {
         cutSomeFailed: "Alguns itens não puderam ser movidos",
         cutMovingTitle: "Movendo…",
         cutMovingCountFormat: "%d de %d",
+        cutQueuedCountFormat: "+%d na fila",
 
         autoQuitName: "Encerrar ao fechar",
         autoQuitEnable: "Encerrar o app ao fechar a última janela",
@@ -2828,6 +2830,7 @@ extension Strings {
         cutSomeFailed: "Some items couldn’t be moved",
         cutMovingTitle: "Moving…",
         cutMovingCountFormat: "%d of %d",
+        cutQueuedCountFormat: "+%d queued",
 
         autoQuitName: "Quit on close",
         autoQuitEnable: "Quit an app when its last window closes",

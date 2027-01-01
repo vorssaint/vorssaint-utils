@@ -309,6 +309,7 @@ extension Strings {
         cutSomeFailed: "Einige Objekte konnten nicht bewegt werden",
         cutMovingTitle: "Wird bewegt…",
         cutMovingCountFormat: "%d von %d",
+        cutQueuedCountFormat: "+%d in Warteschlange",
 
         autoQuitName: "Beim Schließen beenden",
         autoQuitEnable: "App beenden, wenn ihr letztes Fenster schließt",

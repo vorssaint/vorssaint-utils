@@ -310,6 +310,7 @@ extension Strings {
         cutSomeFailed: "部分項目無法移動",
         cutMovingTitle: "正在移動…",
         cutMovingCountFormat: "%d / %d",
+        cutQueuedCountFormat: "+%d 個佇列中",
 
         autoQuitName: "關閉時結束",
         autoQuitEnable: "App 最後一個視窗關閉時結束該 App",

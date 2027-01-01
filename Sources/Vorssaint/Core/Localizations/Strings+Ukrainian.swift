@@ -299,6 +299,7 @@ extension Strings {
         cutSomeFailed: "Деякі елементи не вдалося перемістити",
         cutMovingTitle: "Переміщення…",
         cutMovingCountFormat: "%d з %d",
+        cutQueuedCountFormat: "+%d у черзі",
         autoQuitName: "Закривати разом із вікном",
         autoQuitEnable: "Закривати програму, коли закривається її останнє вікно",
         autoQuitEnableCaption: "Закриття останнього вікна програми також завершує її.",

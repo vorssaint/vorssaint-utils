@@ -309,6 +309,7 @@ extension Strings {
         cutSomeFailed: "一部の項目を移動できませんでした",
         cutMovingTitle: "移動中…",
         cutMovingCountFormat: "%d / %d",
+        cutQueuedCountFormat: "+%d 件待機中",
 
         autoQuitName: "閉じたら終了",
         autoQuitEnable: "最後のウインドウを閉じたらアプリを終了",

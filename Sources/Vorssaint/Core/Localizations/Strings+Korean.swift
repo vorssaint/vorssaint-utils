@@ -310,6 +310,7 @@ extension Strings {
         cutSomeFailed: "일부 항목을 이동할 수 없습니다",
         cutMovingTitle: "이동하는 중…",
         cutMovingCountFormat: "%d / %d",
+        cutQueuedCountFormat: "+%d개 대기 중",
 
         autoQuitName: "닫으면 종료",
         autoQuitEnable: "마지막 윈도우를 닫을 때 앱 종료",

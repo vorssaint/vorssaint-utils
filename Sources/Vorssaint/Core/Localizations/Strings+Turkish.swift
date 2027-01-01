@@ -309,6 +309,7 @@ extension Strings {
         cutSomeFailed: "Bazı öğeler taşınamadı",
         cutMovingTitle: "Taşınıyor…",
         cutMovingCountFormat: "%d / %d",
+        cutQueuedCountFormat: "+%d sırada",
 
         autoQuitName: "Kapatınca çık",
         autoQuitEnable: "Son penceresi kapanınca uygulamadan çık",

@@ -2089,6 +2089,69 @@ enum PointerInputFeatureTests {
             suite.expect(false, "protected-folder move fixtures: \(error)")
         }
 
+        // A cut made while another move is still running keeps that move.
+
+        typealias CutQueue = CutPasteQueueSupport
+        suite.expect(CutQueue.pasteAction(hasReadyCut: true, readyChangeCount: 50,
+                                          inFlightChangeCounts: [], pasteboardChangeCount: 50,
+                                          canPasteImage: false) == .moveReadyCut,
+               "⌘V on the ready cut queues its move")
+        suite.expect(CutQueue.pasteAction(hasReadyCut: true, readyChangeCount: 70,
+                                          inFlightChangeCounts: [50], pasteboardChangeCount: 70,
+                                          canPasteImage: false) == .moveReadyCut,
+               "a cut made during a move pastes as its own move behind the running one")
+        suite.expect(CutQueue.pasteAction(hasReadyCut: false, readyChangeCount: 0,
+                                          inFlightChangeCounts: [50], pasteboardChangeCount: 50,
+                                          canPasteImage: false) == .ignoreInFlightMove
+                && CutQueue.pasteAction(hasReadyCut: false, readyChangeCount: 0,
+                                        inFlightChangeCounts: [50, 70], pasteboardChangeCount: 70,
+                                        canPasteImage: false) == .ignoreInFlightMove,
+               "a move's own pasteboard is swallowed instead of reaching Finder while it copies or waits its turn")
+        suite.expect(CutQueue.pasteAction(hasReadyCut: false, readyChangeCount: 0,
+                                          inFlightChangeCounts: [50], pasteboardChangeCount: 70,
+                                          canPasteImage: false) == .passThrough,
+               "after another copy replaces the clipboard, ⌘V is Finder's again while the move goes on")
+        suite.expect(CutQueue.pasteAction(hasReadyCut: false, readyChangeCount: 0,
+                                          inFlightChangeCounts: [], pasteboardChangeCount: 50,
+                                          canPasteImage: false) == .passThrough,
+               "with no cut waiting and no move running, ⌘V stays Finder's")
+        suite.expect(CutQueue.pasteAction(hasReadyCut: true, readyChangeCount: 50,
+                                          inFlightChangeCounts: [], pasteboardChangeCount: 60,
+                                          canPasteImage: false) == .clearSupersededCut,
+               "a newer copy drops the ready cut and still reaches Finder as a normal paste")
+        suite.expect(CutQueue.pasteAction(hasReadyCut: true, readyChangeCount: 50,
+                                          inFlightChangeCounts: [40], pasteboardChangeCount: 60,
+                                          canPasteImage: true) == .pasteImage(clearReadyCut: true)
+                && CutQueue.pasteAction(hasReadyCut: false, readyChangeCount: 0,
+                                        inFlightChangeCounts: [], pasteboardChangeCount: 60,
+                                        canPasteImage: true) == .pasteImage(clearReadyCut: false),
+               "pasting a copied image still drops a superseded cut and leaves a running move alone")
+
+        suite.expect(CutQueue.stillCutOutcome(stillCutCount: 2, matchedCount: 2,
+                                              pasteboardOwnedByJob: true,
+                                              hasNewerReadyCut: false)
+                == CutQueue.StillCutOutcome(restore: true, failed: 0),
+               "items Finder left behind return to the ready cut while its pasteboard is still held")
+        suite.expect(CutQueue.stillCutOutcome(stillCutCount: 2, matchedCount: 2,
+                                              pasteboardOwnedByJob: false,
+                                              hasNewerReadyCut: true)
+                == CutQueue.StillCutOutcome(restore: false, failed: 2),
+               "a newer cut owns the card, so canceled leftovers are reported failed without clobbering it")
+        suite.expect(CutQueue.stillCutOutcome(stillCutCount: 2, matchedCount: 2,
+                                              pasteboardOwnedByJob: true,
+                                              hasNewerReadyCut: true)
+                == CutQueue.StillCutOutcome(restore: false, failed: 2)
+                && CutQueue.stillCutOutcome(stillCutCount: 2, matchedCount: 1,
+                                            pasteboardOwnedByJob: true,
+                                            hasNewerReadyCut: false)
+                == CutQueue.StillCutOutcome(restore: false, failed: 2),
+               "leftovers are never restored over another ready cut or when some cannot be matched")
+        suite.expect(CutQueue.stillCutOutcome(stillCutCount: 0, matchedCount: 0,
+                                              pasteboardOwnedByJob: true,
+                                              hasNewerReadyCut: false)
+                == CutQueue.StillCutOutcome(restore: false, failed: 0),
+               "a move with no canceled leftovers restores nothing and reports nothing extra")
+
         // MARK: Paste copied image as file (issue #429)
 
         do {

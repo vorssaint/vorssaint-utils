@@ -309,6 +309,7 @@ extension Strings {
         cutSomeFailed: "Algunos ítems no se pudieron mover",
         cutMovingTitle: "Moviendo…",
         cutMovingCountFormat: "%d de %d",
+        cutQueuedCountFormat: "+%d en cola",
 
         autoQuitName: "Salir al cerrar",
         autoQuitEnable: "Salir de una app al cerrar su última ventana",

@@ -308,6 +308,7 @@ extension Strings {
         cutSomeFailed: "Některé položky se nepodařilo přesunout",
         cutMovingTitle: "Přesouvá se…",
         cutMovingCountFormat: "%d z %d",
+        cutQueuedCountFormat: "+%d ve frontě",
 
         autoQuitName: "Ukončit po zavření",
         autoQuitEnable: "Ukončit aplikaci po zavření jejího posledního okna",
