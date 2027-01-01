@@ -284,7 +284,7 @@ extension Strings {
         switcherNoWindows: "Cap finestra oberta",
         switcherIconRowMode: "Mostra %@ amb icones grans",
         switcherIconRowModeCaption: "Mostra una icona per app amb les previsualitzacions de les finestres a sobre.",
-        switcherSimpleModeCaption: "Mostra les icones de les apps i els títols de les finestres, sense previsualitzacions ni captura de pantalla per part del selector.",
+        switcherSimpleModeCaption: "En canviar d’app, només mostra les icones de les apps i els títols de les finestres.",
         switcherShortcutHintApps: "Apps",
         switcherShortcutHintWindows: "Finestres",
         switcherWindowShortcutCaption: "Obre un selector per a les finestres de l’app en primer pla. Amb el selector obert, salta entre les finestres de l’app seleccionada.",

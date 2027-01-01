@@ -229,7 +229,7 @@ extension Strings {
         switcherNoWindows: "Geen open vensters",
         switcherIconRowMode: "Toon %@ met grote symbolen",
         switcherIconRowModeCaption: "Toont één symbool per app met de venstervoorvertoningen erboven.",
-        switcherSimpleModeCaption: "Toont appsymbolen en venstertitels, zonder voorvertoningen of schermopnamen door de wisselaar.",
+        switcherSimpleModeCaption: "Toont bij het wisselen tussen apps alleen appsymbolen en venstertitels.",
         switcherShortcutHintApps: "Apps",
         switcherShortcutHintWindows: "Vensters",
         switcherWindowShortcutCaption: "Opent een wisselaar voor de vensters van de voorste app. Als de wisselaar al open is, wisselt dit tussen de vensters van de geselecteerde app.",
