@@ -257,16 +257,23 @@ enum NotchCompactTests {
         // Local noon, so the one-hour event never crosses midnight in any time zone.
         let day = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0,
                                         of: Date(timeIntervalSince1970: 1_780_000_000)) ?? Date(timeIntervalSince1970: 1_780_000_000)
+        let meetingURL = URL(string: "https://meet.google.com/abc-defg-hij")!
         for language in AppLanguage.allCases {
             for width: CGFloat in [192, 304, 424] {
-                func height(title: String, chosen: Bool? = nil) -> CGFloat {
+                func height(title: String, chosen: Bool? = nil, meeting: URL? = nil,
+                            showsJoinButton: Bool = false, now: Date = day) -> CGFloat {
                     let event = NotchCalendarEvent(id: "layout", title: title, calendar: "Calendar",
                                                    start: day, end: day.addingTimeInterval(3600),
-                                                   allDay: false, location: "Meeting room")
-                    let host = NSHostingView(rootView: NotchCalendarEventRow(event: event, day: day, now: day,
+                                                   allDay: false, location: "Meeting room",
+                                                   meetingURL: meeting)
+                    let join: (() -> Void)? = meeting == nil ? nil : {}
+                    let host = NSHostingView(rootView: NotchCalendarEventRow(event: event, day: day, now: now,
                                                                            isNext: true,
                                                                            text: FeatureStrings.notchCalendar(language),
-                                                                           countdown: chosen, choose: { _ in }, open: {})
+                                                                           countdown: chosen, choose: { _ in },
+                                                                           join: join,
+                                                                           showsJoinButton: showsJoinButton,
+                                                                           open: {})
                         .environment(\.locale, Locale(identifier: language.rawValue))
                         .frame(width: width))
                     host.layoutSubtreeIfNeeded()
@@ -280,6 +287,18 @@ enum NotchCompactTests {
                              "long agenda titles grow vertically instead of clipping into a fixed-height card")
                 suite.expect(height(title: "Meeting", chosen: true) == short,
                              "the mark of an event chosen to count down fits its time line without growing the card")
+                let withJoinOff = height(title: "Meeting", meeting: meetingURL, showsJoinButton: false)
+                let withJoinOn = height(title: "Meeting", meeting: meetingURL, showsJoinButton: true)
+                suite.expect(withJoinOff == short,
+                             "with the Join button setting off, a meeting row keeps its compact height")
+                suite.expect(withJoinOn > short,
+                             "with the Join button setting on, a meeting row renders a Join button")
+                suite.expect(height(title: "Meeting", meeting: nil, showsJoinButton: true) == short,
+                             "an event without a meeting link does not show a Join button")
+                let ended = day.addingTimeInterval(7200)
+                suite.expect(height(title: "Meeting", meeting: meetingURL, showsJoinButton: true, now: ended)
+                             == height(title: "Meeting", meeting: meetingURL, showsJoinButton: false, now: ended),
+                             "an ended meeting does not show a Join button")
             }
         }
     }
