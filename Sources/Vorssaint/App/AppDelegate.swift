@@ -153,6 +153,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             self?.captureStatusClick()
             self?.showMetricPanel(for: metric, anchoredTo: button, anchorRect: anchorRect)
         }
+        statusController.onExitFlagClick = { [weak self] button in
+            // The flag has its own popover even when metrics route to the island.
+            self?.closePopover(animated: false) { [weak self, weak button] in
+                if let button { self?.statusController.toggleExitFlag(on: button) }
+            }
+        }
         statusController.onClipboardPreviewClick = {
             // No captureStatusClick() here, unlike the other click handlers:
             // it only ever helps anchor the main popover to a status item,

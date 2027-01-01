@@ -14,6 +14,7 @@ final class StatusItemController {
     /// The rect is the clicked reading's span in the button, or the whole
     /// button for a separate metric item, so the panel opens under it.
     var onMetricClick: ((MenuBarMetric, NSStatusBarButton, NSRect) -> Void)?
+    var onExitFlagClick: ((NSStatusBarButton) -> Void)?
     var onClipboardPreviewClick: (() -> Void)?
 
     private(set) var statusItem: NSStatusItem!
@@ -22,6 +23,8 @@ final class StatusItemController {
     /// MenuBarMetric, since its content comes from ClipboardHistoryService
     /// rather than a SystemSnapshot reading.
     private var clipboardPreviewStatusItem: NSStatusItem?
+    private var exitCountryItem: NSStatusItem?
+    private var exitFlagPopover: ExitFlagPopover?
     private var metricStatusItems: [String: NSStatusItem] = [:]
     private var metricStatusItemFocus: [String: MenuBarMetric] = [:]
     /// Ranges of the readings combined into the main item's title. Only
@@ -115,7 +118,7 @@ final class StatusItemController {
     }
 
     func containsStatusItem(at screenPoint: NSPoint) -> Bool {
-        let items = [statusItem, clipboardPreviewStatusItem].compactMap { $0 } + Array(metricStatusItems.values)
+        let items = [statusItem, clipboardPreviewStatusItem, exitCountryItem].compactMap { $0 } + Array(metricStatusItems.values)
         // A hidden item keeps its last frame, which another app's item may
         // occupy by now.
         let buttons = items.filter(\.isVisible).compactMap(\.button)
@@ -226,9 +229,17 @@ final class StatusItemController {
             .sink { [weak self] _ in self?.refresh() }
             .store(in: &cancellables)
 
+        ExitCountryService.shared.$state
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.renderExitCountry() }
+            .store(in: &cancellables)
+
         L10n.shared.$language
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.refresh() }
+            .sink { [weak self] _ in
+                self?.refresh()
+                self?.renderExitCountry()
+            }
             .store(in: &cancellables)
 
         SystemMonitor.shared.$snapshot
@@ -303,6 +314,11 @@ final class StatusItemController {
         // so a future "recreate the status item" path can't leak a firing timer or
         // a block observer that outlives this instance.
         titleTimer?.invalidate()
+        if let exitCountryItem {
+            exitFlagPopover?.close()
+            NSStatusBar.system.removeStatusItem(exitCountryItem)
+            ExitCountryService.shared.setPinned(false)
+        }
         if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) }
         for item in metricStatusItems.values {
             NSStatusBar.system.removeStatusItem(item)
@@ -317,6 +333,7 @@ final class StatusItemController {
     private func syncMonitorMode() {
         let defaults = UserDefaults.standard
         let interval = Defaults.sanitizedMonitorInterval(defaults.integer(forKey: DefaultsKey.monitorInterval))
+        syncExitCountryItem(defaults)
         SystemMonitor.shared.setInterval(seconds: interval)
         SystemMonitor.shared.setMenuBarActive(MenuBarMetric.anyEnabled(in: defaults))
     }
@@ -530,7 +547,7 @@ final class StatusItemController {
     /// that is out of the bar has nowhere on screen to open from.
     func menuHost(for button: NSStatusBarButton?) -> NSStatusItem {
         guard !statusItem.isVisible, let button else { return statusItem }
-        let others = [clipboardPreviewStatusItem].compactMap { $0 } + Array(metricStatusItems.values)
+        let others = [clipboardPreviewStatusItem, exitCountryItem].compactMap { $0 } + Array(metricStatusItems.values)
         return others.first { $0.button === button } ?? statusItem
     }
 
@@ -912,6 +929,66 @@ final class StatusItemController {
         metricEmptyRenders.removeValue(forKey: id)
         guard let item = metricStatusItems.removeValue(forKey: id) else { return }
         NSStatusBar.system.removeStatusItem(item)
+    }
+
+    // MARK: - Independent exit country flag
+
+    private func syncExitCountryItem(_ defaults: UserDefaults) {
+        let pinned = AppFeature.monitorNetwork.isAvailable
+            && defaults.bool(forKey: DefaultsKey.networkExitCountry)
+            && defaults.bool(forKey: DefaultsKey.menuBarExitCountry)
+        ExitCountryService.shared.setPinned(pinned)
+        guard pinned else {
+            if let item = exitCountryItem {
+                exitFlagPopover?.close()
+                exitFlagPopover = nil
+                exitCountryItem = nil
+                NSStatusBar.system.removeStatusItem(item)
+            }
+            return
+        }
+        guard exitCountryItem == nil else { return }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        exitCountryItem = item
+        item.autosaveName = "VorssaintExitCountry"
+        item.behavior = []
+        item.button?.font = .systemFont(ofSize: 16)
+        item.button?.target = self
+        item.button?.action = #selector(exitCountryClicked(_:))
+        item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        renderExitCountry()
+        item.isVisible = true
+    }
+
+    private func renderExitCountry() {
+        guard let button = exitCountryItem?.button else { return }
+        let language = L10n.shared.language
+        let strings = ExitCountryStrings.localized(language)
+        let value: String
+        switch ExitCountryService.shared.state {
+        case .known(let country):
+            button.image = nil
+            button.title = country.flag
+            value = country.name(in: language)
+        case .idle, .checking, .unavailable:
+            // A stale flag is especially misleading after switching VPNs.
+            button.title = ""
+            button.image = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
+            value = ExitCountryService.shared.state == .unavailable ? strings.unknown : L10n.shared.s.networkMeasuring
+        }
+        button.toolTip = "\(strings.title) · \(value)"
+        button.setAccessibilityLabel(strings.title)
+        button.setAccessibilityValue(value)
+    }
+
+    @objc private func exitCountryClicked(_ sender: NSStatusBarButton) {
+        onExitFlagClick?(sender)
+    }
+
+    func toggleExitFlag(on button: NSStatusBarButton) {
+        guard exitCountryItem?.button === button, button.window != nil else { return }
+        if exitFlagPopover == nil { exitFlagPopover = ExitFlagPopover() }
+        exitFlagPopover?.toggle(on: button)
     }
 
     // MARK: - Clipboard preview item

@@ -505,6 +505,10 @@ enum DefaultsKey {
     static let monitorNetSpeed = "monitorNetSpeed"
     static let monitorNetApps = "monitorNetApps"
     static let monitorNetTotals = "monitorNetTotals"
+    static let networkExitCountry = "networkExitCountry"
+    static let menuBarExitCountry = "menuBarExitCountry"
+    static let exitFlagShowIP = "exitFlagShowIP"
+    static let exitFlagShowLocal = "exitFlagShowLocal"
     static let monitorNetAddresses = "monitorNetAddresses"
     static let monitorNetTest = "monitorNetTest"
     static let networkSpeedUnit = "networkSpeedUnit" // bytes | bits, for every live network speed readout
@@ -1821,6 +1825,10 @@ enum Defaults {
         DefaultsKey.monitorNetSpeed: true,
         DefaultsKey.monitorNetApps: true,
         DefaultsKey.monitorNetTotals: true,
+        DefaultsKey.networkExitCountry: false,
+        DefaultsKey.menuBarExitCountry: false,
+        DefaultsKey.exitFlagShowIP: false,
+        DefaultsKey.exitFlagShowLocal: false,
         DefaultsKey.monitorNetAddresses: true,
         DefaultsKey.monitorNetTest: true,
         DefaultsKey.networkSpeedUnit: NetworkSpeedUnit.bytes.rawValue,

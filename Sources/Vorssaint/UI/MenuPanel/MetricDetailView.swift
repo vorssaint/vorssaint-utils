@@ -297,6 +297,7 @@ struct MetricDetailView: View {
 
     private var detailCard: some View {
         VStack(alignment: .leading, spacing: 7) {
+            if kind == .network { ExitCountryRow() }
             ForEach(detailRows) { row in
                 detailRow(row)
             }
