@@ -134,6 +134,11 @@ struct CutPasteSettings: View {
                 .settingsFormSectionAnchor(.finderRename)
             }
 
+            if AppFeature.finderDedupe.isAvailable {
+                FinderDedupeSettings()
+                    .settingsFormSectionAnchor(.finderDedupe)
+            }
+
             if AppFeature.finderNewFile.isAvailable {
                 FinderNewFileSettings()
             }
