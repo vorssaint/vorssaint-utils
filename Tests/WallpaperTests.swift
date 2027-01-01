@@ -6,8 +6,35 @@ import Foundation
 import UniformTypeIdentifiers
 
 enum WallpaperContract {
+    private static func desktopPictures(_ suite: TestSuite) {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("desktop-wallpaper-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let own = folder.appendingPathComponent("own.heic")
+        let stock = folder.appendingPathComponent("DefaultDesktop.heic")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for url in [own, stock] { try? Data([1]).write(to: url) }
+        suite.expect(WallpaperSupport.namesWallpaperFile(own), "a picture on the desktop is used from its own file")
+        suite.expect(!WallpaperSupport.namesWallpaperFile(stock)
+                        && !WallpaperSupport.namesWallpaperFile(folder)
+                        && !WallpaperSupport.namesWallpaperFile(folder.appendingPathComponent("gone.heic"))
+                        && !WallpaperSupport.namesWallpaperFile(nil),
+                     "the stock picture, a rotated folder and a missing file do not stand for the wallpaper")
+
+        let display = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let desktop = Int(CGWindowLevelForKey(.desktopWindow))
+        let icons = Int(CGWindowLevelForKey(.desktopIconWindow))
+        suite.expect(WallpaperSupport.isWallpaperWindow(layer: desktop - 1, frame: display, displayFrame: display)
+                        && !WallpaperSupport.isWallpaperWindow(layer: icons, frame: display, displayFrame: display)
+                        && !WallpaperSupport.isWallpaperWindow(layer: 0, frame: display, displayFrame: display)
+                        && !WallpaperSupport.isWallpaperWindow(layer: desktop - 1,
+                            frame: display.offsetBy(dx: 1512, dy: 0), displayFrame: display),
+                     "only what covers this display below its icons is wallpaper")
+    }
+
     static func run(_ suite: TestSuite) {
         WallpaperPickerContract.run(suite)
+        desktopPictures(suite)
         let gallery = WallpaperGalleryLifecycle()
         let firstViewer = UUID()
         let secondViewer = UUID()
