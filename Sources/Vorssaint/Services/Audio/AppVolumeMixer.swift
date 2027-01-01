@@ -203,6 +203,22 @@ struct MixerHiddenApp: Identifiable, Equatable {
     }
 }
 
+/// One of the mixer's system volume sliders. Each row drives one output
+/// device's own level, so a second slider can sit on a different speaker
+/// than the first. A row with no device assigned follows the system default,
+/// the way the single slider has always read.
+struct MixerOutputSlider: Identifiable, Equatable {
+    let index: Int
+    /// Nil when the row follows the system default.
+    let deviceUID: String?
+    /// Nil when the device exposes no software volume control, which is why
+    /// the row then shows no slider rather than one that does nothing.
+    var volume: Double?
+    var muted: Bool?
+
+    var id: Int { index }
+}
+
 /// Per-app volume control, something macOS does not offer natively.
 ///
 /// For every app the user turns down or routes to a specific output, a muted
@@ -255,6 +271,17 @@ final class AppVolumeMixer: ObservableObject {
     /// Apps kept out of the list (issue #300), including the Finder when its
     /// own toggle hides it, so the panel can offer to bring any of them back.
     @Published private(set) var hiddenApps: [MixerHiddenApp] = []
+    /// The system volume sliders the panel shows, in row order. Always at
+    /// least one; more when the user asked for them in Settings.
+    @Published private(set) var outputSliders: [MixerOutputSlider] = []
+    /// How many sliders the user asked for, held to what the screen allows.
+    /// The panel owns that ceiling, so the mixer only stores the count and
+    /// lets the panel clamp on read.
+    @Published private(set) var requestedOutputSliderCount: Int = 1
+    /// The ceiling the last panel pass computed for the display the menu bar
+    /// icon is on. `nil` until a panel has measured, so anything reading the
+    /// count off the main thread falls back to the absolute ceiling.
+    @Published private(set) var maximumOutputSliderCount: Int?
 
     @Published private var engines: [String: any GainEngine] = [:]
     /// Arbitrates the engine builds running off-main: it suppresses duplicate
@@ -313,6 +340,9 @@ final class AppVolumeMixer: ObservableObject {
     private var outputControlListenerDevice: AudioObjectID? {
         outputControlListenerAddresses.isEmpty ? nil : outputControlDeviceID
     }
+    private var outputSliderReads = MixerRoutingSupport.MixerOutputSliders.ReadCoordinator()
+    private var outputSliderDevices: [AudioObjectID?] = []
+    private var outputSliderListeners: [AudioObjectID: [AudioObjectPropertyAddress]] = [:]
     private var outputControlRefreshGeneration = 0
     private var nativeKeyReadGeneration: Int?
     private var stopped = false
@@ -411,6 +441,10 @@ final class AppVolumeMixer: ObservableObject {
     func start() {
         stopped = false
         processMonitoringEnabled = AppFeature.mixer.isAvailable
+        // The user's choice is clamped by whatever the panel last measured for
+        // this display, so a count set on a larger screen cannot fill a small
+        // one before the panel has had a chance to correct it.
+        applyRequestedSliderCount()
         if processMonitoringEnabled {
             publishHiddenApps()
             // Created here, on the main thread, before any refresh reads the
@@ -495,6 +529,10 @@ final class AppVolumeMixer: ObservableObject {
         }
         if !apps.isEmpty { apps = [] }
         if !hiddenApps.isEmpty { hiddenApps = [] }
+        outputSliderReads.invalidate()
+        syncOutputSliderListeners(devices: [])
+        outputSliderDevices = []
+        if !outputSliders.isEmpty { outputSliders = [] }
         if !outputDevices.isEmpty { outputDevices = [] }
         if currentOutputDeviceUID != nil { currentOutputDeviceUID = nil }
         if currentSystemSoundOutputDeviceUID != nil { currentSystemSoundOutputDeviceUID = nil }
@@ -1020,6 +1058,213 @@ final class AppVolumeMixer: ObservableObject {
            volume.map({ $0.isFinite && abs($0 - expected) < 0.005 }) != true { return false }
         if let expected = adjustment.muted, muted != expected { return false }
         return true
+    }
+
+    /// Volume and mute for the device one mixer slider row drives.
+    ///
+    /// Written against that device's own AudioObjectID rather than the
+    /// default, so a second slider on a different output adjusts that output
+    /// and leaves the first one alone. Rows following the default resolve to
+    /// the default device, which is what the single slider has always driven.
+    func outputDeviceID(forSliderAt index: Int) -> AudioObjectID? {
+        guard outputSliderDevices.indices.contains(index) else { return nil }
+        return outputSliderDevices[index]
+    }
+
+    /// The output a row is assigned to, or nil when it follows the system
+    /// default. Only routable devices count: a row cannot be pointed at a
+    /// device the mixer does not list.
+    func sliderDeviceUID(at index: Int) -> String? {
+        guard index >= 0, index < outputSliders.count else { return nil }
+        return outputSliders[index].deviceUID
+    }
+
+    /// Sets one row's device level, clamped to 0...1 the way the device's own
+    /// scalar is. Asking for sound unmutes, the same rule the volume keys
+    /// follow, so a slider cannot be moved to a level nobody can hear.
+    @discardableResult
+    func setOutputSliderVolume(_ volume: Double, at index: Int) -> Bool {
+        guard volume.isFinite, outputSliders.indices.contains(index) else { return false }
+        let clamped = min(max(volume, 0), 1)
+        guard let device = outputDeviceID(forSliderAt: index) else {
+            scheduleListenerRefresh()
+            return false
+        }
+        if device == outputControlDeviceID, monitorOutput == nil {
+            // A second row can follow the default too. Share the current
+            // key/slider queue so an older volume-key write cannot undo it.
+            requestOutputAdjustment(volume: clamped)
+            return true
+        }
+        guard Self.setOutputVolume(Float32(clamped), for: device) else {
+            scheduleListenerRefresh()
+            return false
+        }
+        _ = Self.setOutputMuted(MixerRoutingSupport.mutesOutput(atVolume: clamped), for: device)
+        applyOutputSlider(at: index)
+        return true
+    }
+
+    /// Points a row at an output, or back at the system default with nil. The
+    /// choice is remembered per row, so two rows can sit on two outputs and
+    /// each keeps its own level.
+    func setOutputSliderDeviceUID(_ uid: String?, at index: Int) {
+        guard index >= 0 else { return }
+        let sanitized = Defaults.sanitizedAppOutputDeviceUID(uid)
+        guard sanitized != nil || uid == nil else { return }
+        var stored = storedOutputSliderDevices()
+        if let sanitized {
+            stored[index] = sanitized
+        } else {
+            // Clearing the row lets it follow the system default again, so a
+            // later default change keeps moving the row with it.
+            stored.removeValue(forKey: index)
+        }
+        UserDefaults.standard.set(
+            Dictionary(uniqueKeysWithValues: stored.map { (String($0.key), $0.value) }),
+            forKey: DefaultsKey.mixerOutputSliderDevices)
+        rebuildOutputSliders()
+        // A row that changed device needs to hear about its new device's level.
+        scheduleListenerRefresh()
+    }
+
+    /// Asks for a different number of sliders, from Settings or from the panel.
+    /// The request is clamped to what this screen allows, so asking for more
+    /// than fits leaves the mixer with what fits rather than overflowing.
+    @discardableResult
+    func requestOutputSliderCount(_ count: Int) -> Int {
+        // The one place the stored count is written: the user asked for this.
+        let clamped = MixerRoutingSupport.MixerOutputSliders.storeCount(
+            count,
+            maximumCount: maximumOutputSliderCount
+                ?? MixerRoutingSupport.MixerOutputSliders.hardMaximumCount,
+            defaults: .standard,
+            key: DefaultsKey.mixerOutputSliderCount)
+        _ = MixerRoutingSupport.MixerOutputSliders.persistedDeviceUIDs(
+            UserDefaults.standard.dictionary(forKey: DefaultsKey.mixerOutputSliderDevices) ?? [:],
+            count: clamped, defaults: .standard, key: DefaultsKey.mixerOutputSliderDevices)
+        applyRequestedSliderCount()
+        return clamped
+    }
+
+    /// How many sliders the panel may offer. The panel measures the display and
+    /// calls this; until it does, the stored count is clamped only by the hard
+    /// ceiling so the stepper has something to show.
+    func updateOutputSliderLimit(maximumCount: Int) {
+        guard maximumOutputSliderCount != maximumCount else {
+            applyRequestedSliderCount()
+            return
+        }
+        maximumOutputSliderCount = maximumCount
+        applyRequestedSliderCount()
+    }
+
+    /// The user's stored choice, clamped to what this screen allows. The stored
+    /// preference is the source of truth; `requestedOutputSliderCount` is only
+    /// ever its clamped form, so reading either gives the same answer.
+    private var effectiveSliderCount: Int {
+        // Other sound features share this service; uninstalling the mixer
+        // must stop its extra rows and their device observers.
+        guard AppFeature.mixer.isAvailable else { return 1 }
+        return MixerRoutingSupport.MixerOutputSliders.displayedCount(
+            stored: UserDefaults.standard.integer(forKey: DefaultsKey.mixerOutputSliderCount),
+            maximumCount: maximumOutputSliderCount
+                ?? MixerRoutingSupport.MixerOutputSliders.hardMaximumCount)
+    }
+
+    /// Publishes the count this screen allows, without touching the stored
+    /// preference. Clamping on read is what keeps the rows on screen; writing
+    /// the clamped number back would make the ceiling permanent, so a count
+    /// set on a large display would be lost for good the moment the menu bar
+    /// icon moved to a smaller one. The stored value stays what the user
+    /// asked for and comes back with the display.
+    private func applyRequestedSliderCount() {
+        let count = effectiveSliderCount
+        if requestedOutputSliderCount != count { requestedOutputSliderCount = count }
+        rebuildOutputSliders()
+    }
+
+    /// Reading on a smaller display must preserve the hidden rows' routes.
+    /// Only requestOutputSliderCount trims assignments after an explicit edit.
+    private func storedOutputSliderDevices() -> [Int: String] {
+        let raw = UserDefaults.standard.dictionary(forKey: DefaultsKey.mixerOutputSliderDevices) ?? [:]
+        let count = MixerRoutingSupport.MixerOutputSliders.sanitizedCount(
+            UserDefaults.standard.integer(forKey: DefaultsKey.mixerOutputSliderCount),
+            maximumCount: MixerRoutingSupport.MixerOutputSliders.hardMaximumCount)
+        return MixerRoutingSupport.MixerOutputSliders.sanitizedStoredUIDs(raw, count: count)
+    }
+
+    /// Rebuilds every row from the stored assignment and what the HAL reports
+    /// now. Runs after a HAL refresh and after a row changes, so the rows and
+    /// the devices behind them cannot drift apart.
+    func rebuildOutputSliders() {
+        let count = effectiveSliderCount
+        let uids = MixerRoutingSupport.MixerOutputSliders.resolvedDeviceUIDs(
+            storedUIDs: storedOutputSliderDevices(), count: count,
+            availableUIDs: Set(outputDevices.map(\.uid)))
+        // Resolve the routing on main before handing only immutable device IDs
+        // to the HAL queue. A device/default change invalidates the whole read.
+        let defaultDevice = outputControlDeviceID
+        let devices = uids.map { uid in
+            uid.flatMap { selected in outputDevices.first { $0.uid == selected }?.audioObjectID }
+                ?? defaultDevice
+        }
+        let next = uids.enumerated().map { index, uid in
+            let previous = outputSliders.indices.contains(index)
+                && outputSliderDevices.indices.contains(index)
+                && outputSliderDevices[index] == devices[index]
+                && outputSliders[index].deviceUID == uid ? outputSliders[index] : nil
+            return MixerOutputSlider(index: index, deviceUID: uid,
+                                     volume: previous?.volume, muted: previous?.muted)
+        }
+        outputSliderDevices = devices
+        let ticket = outputSliderReads.begin(devices: devices)
+        if outputSliders != next { outputSliders = next }
+        // Extra rows get independent observers, removed when no longer visible.
+        // Include the default if an extra row follows it: the key-control
+        // listener updates the first row, not these per-device snapshots.
+        syncOutputSliderListeners(devices: Set(devices.dropFirst().compactMap { $0 }))
+        halQueue.async { [weak self] in
+            let read = zip(next, devices).map { slider, device -> MixerOutputSlider in
+                guard let device else { return slider }
+                var updated = slider
+                updated.volume = Self.hasSettableOutputVolume(for: device)
+                    ? Self.outputVolume(for: device).map(Double.init) : nil
+                updated.muted = Self.outputMuted(for: device)
+                return updated
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.outputSliderReads.isCurrent(ticket) else { return }
+                if self.outputSliders != read { self.outputSliders = read }
+            }
+        }
+    }
+
+    private func syncOutputSliderListeners(devices: Set<AudioObjectID>) {
+        for device in Set(outputSliderListeners.keys).subtracting(devices) {
+            for var address in outputSliderListeners.removeValue(forKey: device) ?? [] {
+                AudioObjectRemovePropertyListener(device, &address, Self.listenerCallback, listenerClient)
+            }
+        }
+        for device in devices.subtracting(outputSliderListeners.keys) {
+            var addresses: [AudioObjectPropertyAddress] = []
+            for selector in Self.outputVolumeSelectors + [kAudioDevicePropertyMute] {
+                var address = AudioObjectPropertyAddress(mSelector: selector,
+                    mScope: kAudioObjectPropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+                if AudioObjectHasProperty(device, &address),
+                   AudioObjectAddPropertyListener(device, &address, Self.listenerCallback, listenerClient) == noErr {
+                    addresses.append(address)
+                }
+            }
+            if !addresses.isEmpty { outputSliderListeners[device] = addresses }
+        }
+    }
+
+    /// Single-row confirmations use the same captured routing and generation
+    /// check as full reads; an old confirmation cannot overwrite a new route.
+    private func applyOutputSlider(at index: Int) {
+        guard outputSliders.indices.contains(index) else { return }
+        rebuildOutputSliders()
     }
 
     /// Keep keys behind a slider until all requested properties are observed.
@@ -2021,6 +2266,7 @@ final class AppVolumeMixer: ObservableObject {
         }
         applyOutputControlSnapshot(device: snapshot.defaultDeviceID, nativeVolumeSteps: snapshot.volumeStepsNeedNativeKeys,
                                    volume: snapshot.systemOutputVolume, muted: snapshot.systemOutputMuted)
+        applyRequestedSliderCount()
 
         guard let readApps = snapshot.apps else {
             if !apps.isEmpty {

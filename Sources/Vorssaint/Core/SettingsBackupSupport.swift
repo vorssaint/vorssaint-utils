@@ -88,6 +88,7 @@ enum SettingsBackupSupport {
         DefaultsKey.appOutputDevices,
         DefaultsKey.mixerCallAppVolumeEnabled,
         DefaultsKey.mixerHiddenApps,
+        DefaultsKey.mixerOutputSliderDevices,
         DefaultsKey.preferredInputDevice,
         DefaultsKey.soundOutputSwitcherDeviceUIDs,
         DefaultsKey.menuBarCPU,
