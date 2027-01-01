@@ -50,6 +50,7 @@ final class MenuBarAppController: ObservableObject {
     }
 
     @Published private(set) var entries: [Entry] = []
+    @Published private(set) var systemIcons: [MenuBarSystemIcon] = []
     @Published private(set) var selection: [String: String]
     @Published private(set) var hasAccess = MenuBarAppAccess.isGranted
     @Published private(set) var problem: Problem?
@@ -64,9 +65,19 @@ final class MenuBarAppController: ObservableObject {
         selection = UserDefaults.standard.dictionary(forKey: DefaultsKey.menuBarHiderApps) as? [String: String] ?? [:]
     }
 
-    /// Open apps first. macOS also remembers apps that are long gone; those
-    /// are left out.
-    var rows: [Row] {
+    /// Open apps first, then the system's icons. macOS also remembers apps that
+    /// are long gone; those are left out.
+    var rows: [Row] { appRows + systemRows }
+
+    private var systemRows: [Row] {
+        let strings = FeatureStrings.menuBarByApp(L10n.shared.language)
+        return systemIcons.map { icon in
+            Row(entry: Entry(id: icon.id, members: [], isOffInSystem: false), name: strings.name(of: icon),
+                icon: icon.image, isRunning: true)
+        }
+    }
+
+    private var appRows: [Row] {
         entries.compactMap { entry -> Row? in
             guard let url = Self.location(of: entry.id) else { return nil }
             // A helper inside the app adds nothing to its name.
@@ -141,16 +152,26 @@ final class MenuBarAppController: ObservableObject {
     }
 
     private func run(_ target: Set<String>, generation: Int, checks: Int, force: Bool) {
+        let chosen = Set(selection.keys)
         queue.async { [weak self] in
             // Leave the folder alone unless there is something to do in it.
-            guard !Self.owned.isEmpty || (MenuBarAppAccess.isGranted && (force || !target.isEmpty)) else { return }
-            let result = Result { try Self.apply(target) }
+            guard Self.isPending || (MenuBarAppAccess.isGranted && (force || !target.isEmpty)) else { return }
+            // Each half runs even when the other one fails.
+            let icons = Result { try Self.applySystem(target) }
+            let listed = (try? icons.get()).map { Self.listed($0, chosen: chosen) }
+            let result = Result { () -> (MenuBarAppTransaction.Outcome?, Bool) in
+                let needsApps = !Self.owned.isEmpty || MenuBarAppAccess.isGranted
+                let apps = needsApps ? try Self.apply(target) : nil
+                return (apps, try icons.get().changed || apps?.changed == true)
+            }
             DispatchQueue.main.async {
                 guard let self, self.generation == generation, !self.stopped else { return }
+                if let listed, listed != self.systemIcons { self.systemIcons = listed }
                 switch result {
-                case .success(let outcome):
-                    self.publish(outcome)
-                    guard outcome.changed, checks > 0 else { return }
+                case .success(let (apps, changed)):
+                    self.problem = nil
+                    if let apps { self.publish(apps) }
+                    guard changed, checks > 0 else { return }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                         guard let self, self.generation == generation, !self.stopped else { return }
                         self.run(target, generation: generation, checks: checks - 1, force: false)
@@ -165,7 +186,6 @@ final class MenuBarAppController: ObservableObject {
     }
 
     private func publish(_ outcome: MenuBarAppTransaction.Outcome) {
-        problem = nil
         let next = outcome.list.switches.map { id, isOn in
             Entry(id: id, members: outcome.list.members(of: id), isOffInSystem: !isOn && !outcome.owned.contains(id))
         }.sorted { $0.id < $1.id }
@@ -200,6 +220,7 @@ final class MenuBarAppController: ObservableObject {
                 self.hasAccess = false
                 self.problem = nil
                 self.entries = []
+                self.systemIcons = []
                 self.lastTarget = nil
                 MenuBarHiderService.shared.syncWithPreferences()
             }
@@ -211,7 +232,7 @@ final class MenuBarAppController: ObservableObject {
     /// Undoes a previous session that did not get to quit. While the hider runs
     /// its own first layout pass does this without flashing the icons.
     func recoverAtLaunch() {
-        guard !Self.owned.isEmpty else { return }
+        guard Self.isPending else { return }
         let hiderRuns = Self.active && AppFeature.menuBarHider.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.menuBarHiderEnabled)
         if !hiderRuns { refresh(force: true) }
@@ -223,7 +244,7 @@ final class MenuBarAppController: ObservableObject {
         stopped = true
         let done = DispatchSemaphore(value: 0)
         queue.async {
-            if !Self.owned.isEmpty { _ = try? Self.apply([]) }
+            _ = try? Self.restore()
             done.signal()
         }
         _ = done.wait(timeout: .now() + 3)
@@ -237,15 +258,48 @@ final class MenuBarAppController: ObservableObject {
 
     /// For paths with no later launch to undo a stale value.
     private static func restoreAndConfirm() throws {
-        guard !owned.isEmpty, try apply([]).changed else { return }
+        guard try restore() else { return }
         Thread.sleep(forTimeInterval: 2)
-        _ = try apply([])
+        _ = try restore()
+    }
+
+    /// The system icons come first: they do not depend on the folder.
+    private static func restore() throws -> Bool {
+        let icons = Result { try !systemOwned.isEmpty && applySystem([]).changed }
+        let apps = try !owned.isEmpty && apply([]).changed
+        return try icons.get() || apps
     }
 
     // MARK: - Storage, on the serial queue
 
     private static var owned: Set<String> {
         Set(UserDefaults.standard.stringArray(forKey: DefaultsKey.menuBarHiderOwned) ?? [])
+    }
+
+    private static var systemOwned: [String: Int] {
+        UserDefaults.standard.dictionary(forKey: DefaultsKey.menuBarHiderSystemOwned) as? [String: Int] ?? [:]
+    }
+
+    private static var isPending: Bool { !owned.isEmpty || !systemOwned.isEmpty }
+
+    private static func applySystem(_ target: Set<String>) throws -> MenuBarSystemTransaction.Outcome {
+        try MenuBarSystemTransaction(read: MenuBarSystemStore.read, write: MenuBarSystemStore.write, journal: { values in
+            let defaults = UserDefaults.standard
+            if values.isEmpty { defaults.removeObject(forKey: DefaultsKey.menuBarHiderSystemOwned) }
+            else { defaults.set(values, forKey: DefaultsKey.menuBarHiderSystemOwned) }
+            guard defaults.synchronize() else { throw MenuBarAppList.Failure.unavailable }
+        }).apply(hidden: target, owned: systemOwned)
+    }
+
+    /// Icons in the bar, plus the chosen ones that only appear at times.
+    private static func listed(_ outcome: MenuBarSystemTransaction.Outcome, chosen: Set<String>) -> [MenuBarSystemIcon] {
+        MenuBarSystemIcon.allCases.filter { icon in
+            if outcome.owned[icon.rawValue] != nil { return true }
+            guard let value = outcome.values[icon] else {
+                return icon == .focus || chosen.contains(icon.id) || MenuBarSystemStore.wasDrawn(icon)
+            }
+            return value & MenuBarSystemIcon.shownBit != 0
+        }
     }
 
     private static func save(_ ids: Set<String>) throws {
@@ -263,5 +317,22 @@ final class MenuBarAppController: ObservableObject {
             // The system registers apps as they launch. Start from its new list.
             return try transaction.apply(hidden: target, owned: owned)
         }
+    }
+}
+
+private extension MenuBarSystemIcon {
+    var image: NSImage {
+        let symbol: String
+        switch self {
+        case .wifi: symbol = "wifi"
+        // Only AppKit offers the Bluetooth symbol.
+        case .bluetooth: return NSImage(named: NSImage.bluetoothTemplateName) ?? NSImage()
+        case .sound: symbol = "speaker.wave.2.fill"
+        case .airDrop: symbol = "dot.radiowaves.left.and.right"
+        case .focus: symbol = "moon.fill"
+        case .nowPlaying: symbol = "play.circle"
+        case .userSwitcher: symbol = "person.crop.circle"
+        }
+        return NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage()
     }
 }

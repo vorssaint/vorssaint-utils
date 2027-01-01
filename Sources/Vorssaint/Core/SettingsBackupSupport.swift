@@ -132,6 +132,7 @@ enum SettingsBackupSupport {
         // Installed apps, folder access and switches to put back stay on this Mac.
         DefaultsKey.menuBarHiderApps,
         DefaultsKey.menuBarHiderOwned,
+        DefaultsKey.menuBarHiderSystemOwned,
         DefaultsKey.menuBarHiderVisibilityBookmark,
         DefaultsKey.displaysSwitchedOff,
         DefaultsKey.displaysSwitchedOffFingerprints,

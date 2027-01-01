@@ -20,6 +20,25 @@ struct MenuBarByAppStrings {
     let accessProblem: String
     let formatProblem: String
     let writeProblem: String
+    let wifi: String
+    let bluetooth: String
+    let sound: String
+    let airDrop: String
+    let focus: String
+    let nowPlaying: String
+    let userSwitcher: String
+
+    func name(of icon: MenuBarSystemIcon) -> String {
+        switch icon {
+        case .wifi: return wifi
+        case .bluetooth: return bluetooth
+        case .sound: return sound
+        case .airDrop: return airDrop
+        case .focus: return focus
+        case .nowPlaying: return nowPlaying
+        case .userSwitcher: return userSwitcher
+        }
+    }
 }
 
 extension FeatureStrings {
@@ -56,12 +75,19 @@ extension MenuBarByAppStrings {
         allowAccess: "Allow Access…",
         removeAccess: "Remove Access",
         hideWhenCollapsed: "Hide when collapsed",
-        listCaption: "Each choice covers all of an app’s icons. Wi-Fi, Bluetooth and other system icons are not listed.",
+        listCaption: "Each choice covers all of an app’s icons. The clock, Control Center and privacy indicators always stay visible.",
         offInSystem: "Off in System Settings",
         showAgain: "Show Again",
         accessProblem: "Vorssaint cannot read the folder. Allow access again.",
         formatProblem: "This version of macOS stores these settings differently. Nothing was changed.",
-        writeProblem: "The icons could not be changed. Try again."
+        writeProblem: "The icons could not be changed. Try again.",
+        wifi: "Wi-Fi",
+        bluetooth: "Bluetooth",
+        sound: "Sound",
+        airDrop: "AirDrop",
+        focus: "Focus",
+        nowPlaying: "Now Playing",
+        userSwitcher: "Fast User Switching"
     )
 
     static let nl = MenuBarByAppStrings(
@@ -72,12 +98,19 @@ extension MenuBarByAppStrings {
         allowAccess: "Sta toegang toe…",
         removeAccess: "Trek toegang in",
         hideWhenCollapsed: "Verberg bij inklappen",
-        listCaption: "Elke keuze geldt voor alle symbolen van een app. Wi-Fi, Bluetooth en andere systeemsymbolen staan niet in de lijst.",
+        listCaption: "Elke keuze geldt voor alle symbolen van een app. De klok, het bedieningspaneel en privacy-indicatoren blijven altijd zichtbaar.",
         offInSystem: "Uit in Systeeminstellingen",
         showAgain: "Toon opnieuw",
         accessProblem: "Vorssaint kan de map niet lezen. Sta toegang opnieuw toe.",
         formatProblem: "Deze macOS-versie bewaart deze instellingen anders. Er is niets gewijzigd.",
-        writeProblem: "De symbolen konden niet worden gewijzigd. Probeer het opnieuw."
+        writeProblem: "De symbolen konden niet worden gewijzigd. Probeer het opnieuw.",
+        wifi: "Wifi",
+        bluetooth: "Bluetooth",
+        sound: "Geluid",
+        airDrop: "AirDrop",
+        focus: "Focus",
+        nowPlaying: "Huidig onderdeel",
+        userSwitcher: "Snelle gebruikersoverschakeling"
     )
 
     static let sk = MenuBarByAppStrings(
@@ -88,12 +121,19 @@ extension MenuBarByAppStrings {
         allowAccess: "Povoliť prístup…",
         removeAccess: "Odobrať prístup",
         hideWhenCollapsed: "Skryť pri zbalení",
-        listCaption: "Každá voľba platí pre všetky ikony aplikácie. Wi-Fi, Bluetooth a ďalšie systémové ikony v zozname nie sú.",
+        listCaption: "Každá voľba platí pre všetky ikony aplikácie. Hodiny, Ovládacie centrum a indikátory súkromia zostávajú vždy viditeľné.",
         offInSystem: "Vypnuté v Systémových nastaveniach",
         showAgain: "Znova zobraziť",
         accessProblem: "Vorssaint nemôže čítať priečinok. Znova povoľte prístup.",
         formatProblem: "Táto verzia macOS ukladá tieto nastavenia inak. Nič sa nezmenilo.",
-        writeProblem: "Ikony sa nepodarilo zmeniť. Skúste to znova."
+        writeProblem: "Ikony sa nepodarilo zmeniť. Skúste to znova.",
+        wifi: "Wi-Fi",
+        bluetooth: "Bluetooth",
+        sound: "Zvuk",
+        airDrop: "AirDrop",
+        focus: "Môj čas",
+        nowPlaying: "Práve hrá",
+        userSwitcher: "Rýchle prepínanie užívateľov"
     )
 
     static let cs = MenuBarByAppStrings(
@@ -104,12 +144,19 @@ extension MenuBarByAppStrings {
         allowAccess: "Povolit přístup…",
         removeAccess: "Odebrat přístup",
         hideWhenCollapsed: "Skrýt při sbalení",
-        listCaption: "Každá volba platí pro všechny ikony aplikace. Wi-Fi, Bluetooth a další systémové ikony v seznamu nejsou.",
+        listCaption: "Každá volba platí pro všechny ikony aplikace. Hodiny, Ovládací centrum a indikátory soukromí zůstávají vždy viditelné.",
         offInSystem: "Vypnuto v Nastavení systému",
         showAgain: "Znovu zobrazit",
         accessProblem: "Vorssaint nemůže číst složku. Povolte přístup znovu.",
         formatProblem: "Tato verze macOS ukládá tato nastavení jinak. Nic se nezměnilo.",
-        writeProblem: "Ikony se nepodařilo změnit. Zkuste to znovu."
+        writeProblem: "Ikony se nepodařilo změnit. Zkuste to znovu.",
+        wifi: "Wi-Fi",
+        bluetooth: "Bluetooth",
+        sound: "Zvuk",
+        airDrop: "AirDrop",
+        focus: "Soustředění",
+        nowPlaying: "Právě hraje",
+        userSwitcher: "Rychlé přepínání uživatelů"
     )
 
     static let uk = MenuBarByAppStrings(
@@ -120,12 +167,19 @@ extension MenuBarByAppStrings {
         allowAccess: "Дозволити доступ…",
         removeAccess: "Відкликати доступ",
         hideWhenCollapsed: "Ховати під час згортання",
-        listCaption: "Кожен вибір стосується всіх значків програми. Wi-Fi, Bluetooth та інших системних значків у списку немає.",
+        listCaption: "Кожен вибір стосується всіх значків програми. Годинник, Центр керування та індикатори приватності завжди залишаються видимими.",
         offInSystem: "Вимкнено в Системних параметрах",
         showAgain: "Показати знову",
         accessProblem: "Vorssaint не може прочитати папку. Дозвольте доступ ще раз.",
         formatProblem: "Ця версія macOS зберігає ці параметри інакше. Нічого не змінено.",
-        writeProblem: "Не вдалося змінити значки. Спробуйте ще раз."
+        writeProblem: "Не вдалося змінити значки. Спробуйте ще раз.",
+        wifi: "Wi-Fi",
+        bluetooth: "Bluetooth",
+        sound: "Звук",
+        airDrop: "AirDrop",
+        focus: "Зосередження",
+        nowPlaying: "Зараз грає",
+        userSwitcher: "Швидке перемикання між користувачами"
     )
 
     static let ptBR = MenuBarByAppStrings(
@@ -136,12 +190,19 @@ extension MenuBarByAppStrings {
         allowAccess: "Permitir Acesso…",
         removeAccess: "Remover Acesso",
         hideWhenCollapsed: "Ocultar ao recolher",
-        listCaption: "Cada escolha vale para todos os ícones do app. Wi-Fi, Bluetooth e outros ícones do sistema não aparecem na lista.",
+        listCaption: "Cada escolha vale para todos os ícones do app. O relógio, a Central de Controle e os indicadores de privacidade ficam sempre visíveis.",
         offInSystem: "Desativado nos Ajustes do Sistema",
         showAgain: "Mostrar Novamente",
         accessProblem: "O Vorssaint não consegue ler a pasta. Permita o acesso novamente.",
         formatProblem: "Esta versão do macOS guarda esses ajustes de outra forma. Nada foi alterado.",
-        writeProblem: "Não foi possível alterar os ícones. Tente novamente."
+        writeProblem: "Não foi possível alterar os ícones. Tente novamente.",
+        wifi: "Wi-Fi",
+        bluetooth: "Bluetooth",
+        sound: "Som",
+        airDrop: "AirDrop",
+        focus: "Foco",
+        nowPlaying: "Reproduzindo",
+        userSwitcher: "Troca Rápida de Usuário"
     )
 
     static let tr = MenuBarByAppStrings(
@@ -152,12 +213,19 @@ extension MenuBarByAppStrings {
         allowAccess: "Erişime İzin Ver…",
         removeAccess: "Erişimi Kaldır",
         hideWhenCollapsed: "Daraltıldığında gizle",
-        listCaption: "Her seçim bir uygulamanın tüm simgelerini kapsar. Wi-Fi, Bluetooth ve diğer sistem simgeleri listelenmez.",
+        listCaption: "Her seçim bir uygulamanın tüm simgelerini kapsar. Saat, Denetim Merkezi ve gizlilik göstergeleri her zaman görünür kalır.",
         offInSystem: "Sistem Ayarları’nda kapalı",
         showAgain: "Yeniden Göster",
         accessProblem: "Vorssaint klasörü okuyamıyor. Erişime yeniden izin verin.",
         formatProblem: "Bu macOS sürümü bu ayarları farklı saklıyor. Hiçbir şey değiştirilmedi.",
-        writeProblem: "Simgeler değiştirilemedi. Yeniden deneyin."
+        writeProblem: "Simgeler değiştirilemedi. Yeniden deneyin.",
+        wifi: "Wi-Fi",
+        bluetooth: "Bluetooth",
+        sound: "Ses",
+        airDrop: "AirDrop",
+        focus: "Odak",
+        nowPlaying: "Şu An Çalınan",
+        userSwitcher: "Kullanıcılar Arası Hızlı Geçiş"
     )
 
     static let ru = MenuBarByAppStrings(
@@ -168,12 +236,19 @@ extension MenuBarByAppStrings {
         allowAccess: "Разрешить доступ…",
         removeAccess: "Отозвать доступ",
         hideWhenCollapsed: "Скрывать при сворачивании",
-        listCaption: "Каждый выбор относится ко всем значкам приложения. Wi-Fi, Bluetooth и других системных значков в списке нет.",
+        listCaption: "Каждый выбор относится ко всем значкам приложения. Часы, Пункт управления и индикаторы конфиденциальности всегда остаются видимыми.",
         offInSystem: "Выключено в Системных настройках",
         showAgain: "Показать снова",
         accessProblem: "Vorssaint не может прочитать папку. Разрешите доступ ещё раз.",
         formatProblem: "Эта версия macOS хранит эти настройки иначе. Ничего не изменено.",
-        writeProblem: "Не удалось изменить значки. Повторите попытку."
+        writeProblem: "Не удалось изменить значки. Повторите попытку.",
+        wifi: "Wi-Fi",
+        bluetooth: "Bluetooth",
+        sound: "Звук",
+        airDrop: "AirDrop",
+        focus: "Фокусирование",
+        nowPlaying: "Исполняется",
+        userSwitcher: "Быстрое переключение пользователей"
     )
 
     static let es = MenuBarByAppStrings(
@@ -184,12 +259,19 @@ extension MenuBarByAppStrings {
         allowAccess: "Permitir acceso…",
         removeAccess: "Retirar acceso",
         hideWhenCollapsed: "Ocultar al plegar",
-        listCaption: "Cada opción afecta a todos los iconos de la app. Wi-Fi, Bluetooth y otros iconos del sistema no aparecen en la lista.",
+        listCaption: "Cada opción afecta a todos los iconos de la app. El reloj, el centro de control y los indicadores de privacidad siempre quedan visibles.",
         offInSystem: "Desactivado en Ajustes del Sistema",
         showAgain: "Volver a mostrar",
         accessProblem: "Vorssaint no puede leer la carpeta. Permite el acceso de nuevo.",
         formatProblem: "Esta versión de macOS guarda estos ajustes de otra forma. No se ha cambiado nada.",
-        writeProblem: "No se han podido cambiar los iconos. Inténtalo de nuevo."
+        writeProblem: "No se han podido cambiar los iconos. Inténtalo de nuevo.",
+        wifi: "Wi-Fi",
+        bluetooth: "Bluetooth",
+        sound: "Sonido",
+        airDrop: "AirDrop",
+        focus: "Modos de concentración",
+        nowPlaying: "Ahora suena",
+        userSwitcher: "Cambio rápido de usuario"
     )
 
     static let ca = MenuBarByAppStrings(
@@ -200,12 +282,19 @@ extension MenuBarByAppStrings {
         allowAccess: "Permet l’accés…",
         removeAccess: "Retira l’accés",
         hideWhenCollapsed: "Amaga en plegar",
-        listCaption: "Cada opció afecta totes les icones de l’app. Wi-Fi, Bluetooth i altres icones del sistema no surten a la llista.",
+        listCaption: "Cada opció afecta totes les icones de l’app. El rellotge, el centre de control i els indicadors de privacitat sempre queden visibles.",
         offInSystem: "Desactivat a Configuració del Sistema",
         showAgain: "Torna a mostrar",
         accessProblem: "Vorssaint no pot llegir la carpeta. Permet l’accés de nou.",
         formatProblem: "Aquesta versió de macOS desa aquesta configuració d’una altra manera. No s’ha canviat res.",
-        writeProblem: "No s’han pogut canviar les icones. Torna-ho a provar."
+        writeProblem: "No s’han pogut canviar les icones. Torna-ho a provar.",
+        wifi: "Wi-Fi",
+        bluetooth: "Bluetooth",
+        sound: "So",
+        airDrop: "AirDrop",
+        focus: "Modes de concentració",
+        nowPlaying: "Ara sona",
+        userSwitcher: "Canvi ràpid d’usuari"
     )
 
     static let de = MenuBarByAppStrings(
@@ -216,12 +305,19 @@ extension MenuBarByAppStrings {
         allowAccess: "Zugriff erlauben…",
         removeAccess: "Zugriff entfernen",
         hideWhenCollapsed: "Beim Einklappen ausblenden",
-        listCaption: "Jede Auswahl gilt für alle Symbole einer App. WLAN, Bluetooth und andere Systemsymbole sind nicht aufgeführt.",
+        listCaption: "Jede Auswahl gilt für alle Symbole einer App. Uhr, Kontrollzentrum und Datenschutzanzeigen bleiben immer sichtbar.",
         offInSystem: "In den Systemeinstellungen aus",
         showAgain: "Wieder einblenden",
         accessProblem: "Vorssaint kann den Ordner nicht lesen. Erlaube den Zugriff erneut.",
         formatProblem: "Diese macOS-Version speichert diese Einstellungen anders. Es wurde nichts geändert.",
-        writeProblem: "Die Symbole konnten nicht geändert werden. Versuche es erneut."
+        writeProblem: "Die Symbole konnten nicht geändert werden. Versuche es erneut.",
+        wifi: "WLAN",
+        bluetooth: "Bluetooth",
+        sound: "Ton",
+        airDrop: "AirDrop",
+        focus: "Fokus",
+        nowPlaying: "Jetzt läuft",
+        userSwitcher: "Schneller Benutzerwechsel"
     )
 
     static let fr = MenuBarByAppStrings(
@@ -232,12 +328,19 @@ extension MenuBarByAppStrings {
         allowAccess: "Autoriser l’accès…",
         removeAccess: "Retirer l’accès",
         hideWhenCollapsed: "Masquer au repli",
-        listCaption: "Chaque choix concerne toutes les icônes d’une app. Le Wi-Fi, le Bluetooth et les autres icônes système ne figurent pas dans la liste.",
+        listCaption: "Chaque choix concerne toutes les icônes d’une app. L’horloge, le centre de contrôle et les indicateurs de confidentialité restent toujours visibles.",
         offInSystem: "Désactivé dans Réglages Système",
         showAgain: "Afficher à nouveau",
         accessProblem: "Vorssaint ne peut pas lire le dossier. Autorisez de nouveau l’accès.",
         formatProblem: "Cette version de macOS enregistre ces réglages autrement. Rien n’a été modifié.",
-        writeProblem: "Impossible de modifier les icônes. Réessayez."
+        writeProblem: "Impossible de modifier les icônes. Réessayez.",
+        wifi: "Wi-Fi",
+        bluetooth: "Bluetooth",
+        sound: "Son",
+        airDrop: "AirDrop",
+        focus: "Concentration",
+        nowPlaying: "À l’écoute",
+        userSwitcher: "Permutation d’utilisateur"
     )
 
     static let it = MenuBarByAppStrings(
@@ -248,12 +351,19 @@ extension MenuBarByAppStrings {
         allowAccess: "Consenti accesso…",
         removeAccess: "Rimuovi accesso",
         hideWhenCollapsed: "Nascondi alla compressione",
-        listCaption: "Ogni scelta vale per tutte le icone di un’app. Wi-Fi, Bluetooth e le altre icone di sistema non sono in elenco.",
+        listCaption: "Ogni scelta vale per tutte le icone di un’app. L’orologio, Centro di Controllo e gli indicatori di privacy restano sempre visibili.",
         offInSystem: "Disattivata in Impostazioni di Sistema",
         showAgain: "Mostra di nuovo",
         accessProblem: "Vorssaint non può leggere la cartella. Consenti di nuovo l’accesso.",
         formatProblem: "Questa versione di macOS salva queste impostazioni in modo diverso. Non è stato modificato nulla.",
-        writeProblem: "Impossibile modificare le icone. Riprova."
+        writeProblem: "Impossibile modificare le icone. Riprova.",
+        wifi: "Wi-Fi",
+        bluetooth: "Bluetooth",
+        sound: "Suono",
+        airDrop: "AirDrop",
+        focus: "Full immersion",
+        nowPlaying: "In riproduzione",
+        userSwitcher: "Cambio utente rapido"
     )
 
     static let ja = MenuBarByAppStrings(
@@ -264,12 +374,19 @@ extension MenuBarByAppStrings {
         allowAccess: "アクセスを許可…",
         removeAccess: "アクセスを解除",
         hideWhenCollapsed: "折りたたむと隠す",
-        listCaption: "選択はアプリのすべてのアイコンに適用されます。Wi-FiやBluetoothなどのシステムアイコンは一覧に表示されません。",
+        listCaption: "選択はアプリのすべてのアイコンに適用されます。時計、コントロールセンター、プライバシーインジケータは常に表示されます。",
         offInSystem: "システム設定でオフ",
         showAgain: "再表示",
         accessProblem: "Vorssaintがフォルダを読み取れません。もう一度アクセスを許可してください。",
         formatProblem: "このバージョンのmacOSではこれらの設定の保存形式が異なります。変更は行われていません。",
-        writeProblem: "アイコンを変更できませんでした。もう一度お試しください。"
+        writeProblem: "アイコンを変更できませんでした。もう一度お試しください。",
+        wifi: "Wi-Fi",
+        bluetooth: "Bluetooth",
+        sound: "サウンド",
+        airDrop: "AirDrop",
+        focus: "集中モード",
+        nowPlaying: "再生中",
+        userSwitcher: "ファストユーザスイッチ"
     )
 
     static let ko = MenuBarByAppStrings(
@@ -280,12 +397,19 @@ extension MenuBarByAppStrings {
         allowAccess: "접근 허용…",
         removeAccess: "접근 해제",
         hideWhenCollapsed: "접을 때 가리기",
-        listCaption: "선택은 앱의 모든 아이콘에 적용됩니다. Wi-Fi, Bluetooth 및 기타 시스템 아이콘은 목록에 없습니다.",
+        listCaption: "선택은 앱의 모든 아이콘에 적용됩니다. 시계, 제어 센터 및 개인정보 보호 표시기는 항상 표시됩니다.",
         offInSystem: "시스템 설정에서 꺼짐",
         showAgain: "다시 보기",
         accessProblem: "Vorssaint가 폴더를 읽을 수 없습니다. 접근을 다시 허용하세요.",
         formatProblem: "이 macOS 버전은 이 설정을 다르게 저장합니다. 변경된 내용이 없습니다.",
-        writeProblem: "아이콘을 변경하지 못했습니다. 다시 시도하세요."
+        writeProblem: "아이콘을 변경하지 못했습니다. 다시 시도하세요.",
+        wifi: "Wi-Fi",
+        bluetooth: "Bluetooth",
+        sound: "사운드",
+        airDrop: "AirDrop",
+        focus: "집중 모드",
+        nowPlaying: "지금 재생 중",
+        userSwitcher: "빠른 사용자 전환"
     )
 
     static let zhHans = MenuBarByAppStrings(
@@ -296,12 +420,19 @@ extension MenuBarByAppStrings {
         allowAccess: "允许访问…",
         removeAccess: "移除访问权限",
         hideWhenCollapsed: "折叠时隐藏",
-        listCaption: "每个选项会作用于该应用的所有图标。Wi-Fi、蓝牙和其他系统图标不在列表中。",
+        listCaption: "每个选项会作用于该应用的所有图标。时钟、控制中心和隐私指示器始终可见。",
         offInSystem: "已在系统设置中关闭",
         showAgain: "重新显示",
         accessProblem: "Vorssaint 无法读取该文件夹。请重新允许访问。",
         formatProblem: "此版本的 macOS 以不同方式存储这些设置。未做任何更改。",
-        writeProblem: "无法更改图标。请重试。"
+        writeProblem: "无法更改图标。请重试。",
+        wifi: "Wi-Fi",
+        bluetooth: "蓝牙",
+        sound: "声音",
+        airDrop: "隔空投送",
+        focus: "专注模式",
+        nowPlaying: "播放中",
+        userSwitcher: "快速用户切换"
     )
 
     static let zhTW = MenuBarByAppStrings(
@@ -312,12 +443,19 @@ extension MenuBarByAppStrings {
         allowAccess: "允許取用…",
         removeAccess: "移除權限",
         hideWhenCollapsed: "收合時隱藏",
-        listCaption: "每個選項會套用到該 App 的所有圖像。Wi-Fi、藍牙和其他系統圖像不在列表中。",
+        listCaption: "每個選項會套用到該 App 的所有圖像。時鐘、控制中心和隱私權指示器一律保持顯示。",
         offInSystem: "已在系統設定中關閉",
         showAgain: "重新顯示",
         accessProblem: "Vorssaint 無法讀取該檔案夾。請重新允許取用。",
         formatProblem: "此版本的 macOS 以不同方式儲存這些設定。未做任何更改。",
-        writeProblem: "無法更改圖像。請再試一次。"
+        writeProblem: "無法更改圖像。請再試一次。",
+        wifi: "Wi-Fi",
+        bluetooth: "藍牙",
+        sound: "聲音",
+        airDrop: "AirDrop",
+        focus: "專注模式",
+        nowPlaying: "播放中",
+        userSwitcher: "快速使用者切換"
     )
 
     static let zhHK = MenuBarByAppStrings(
@@ -328,11 +466,18 @@ extension MenuBarByAppStrings {
         allowAccess: "允許取用…",
         removeAccess: "移除權限",
         hideWhenCollapsed: "收合時隱藏",
-        listCaption: "每個選項會套用到該 App 的所有圖像。Wi-Fi、藍牙和其他系統圖像不在列表中。",
+        listCaption: "每個選項會套用到該 App 的所有圖像。時鐘、控制中心和私隱指示器一律保持顯示。",
         offInSystem: "已在系統設定中關閉",
         showAgain: "再次顯示",
         accessProblem: "Vorssaint 無法讀取該資料夾。請重新允許取用。",
         formatProblem: "此版本的 macOS 以不同方式儲存這些設定。未作任何更改。",
-        writeProblem: "無法更改圖像。請再試一次。"
+        writeProblem: "無法更改圖像。請再試一次。",
+        wifi: "Wi-Fi",
+        bluetooth: "藍牙",
+        sound: "聲音",
+        airDrop: "AirDrop",
+        focus: "專注模式",
+        nowPlaying: "播放中",
+        userSwitcher: "快速用户切換"
     )
 }

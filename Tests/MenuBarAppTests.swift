@@ -58,6 +58,7 @@ enum MenuBarAppTests {
             try owners(suite)
             try recovery(suite)
             try failures(suite)
+            try systemIcons(suite)
         } catch {
             suite.expect(false, "hiding by app fixture failed: \(error)")
         }
@@ -190,13 +191,57 @@ enum MenuBarAppTests {
         }
     }
 
+    private static func systemIcons(_ suite: TestSuite) throws {
+        let wifi = MenuBarSystemIcon.wifi, focus = MenuBarSystemIcon.focus, sound = MenuBarSystemIcon.sound
+        // Wi-Fi was never changed, Focus shows while active, Sound is off.
+        var values: [MenuBarSystemIcon: Int] = [focus: 18, sound: 8]
+        var owned: [String: Int] = [:]
+        var failing = false
+        @discardableResult
+        func apply(_ hidden: [MenuBarSystemIcon]) throws -> MenuBarSystemTransaction.Outcome {
+            try MenuBarSystemTransaction(read: { values[$0] }, write: { icon, value in
+                suite.expect(owned[icon.rawValue] != nil, "a system icon is journaled before it changes")
+                if failing { throw MenuBarAppList.Failure.unavailable }
+                values[icon] = value
+            }, journal: { owned = $0 }).apply(hidden: Set(hidden.map(\.id)), owned: owned)
+        }
+        try apply([wifi, focus, sound])
+        suite.expect(values == [wifi: 8, focus: 8, sound: 8] && owned == ["WiFi": -1, "FocusModes": 18],
+                     "collapsing hides the icons in the bar and never claims one the user removed")
+        suite.expect(try !apply([wifi, focus, sound]).changed, "a repeated collapse changes nothing")
+        suite.expect(try apply([focus]).changed && values == [focus: 8, sound: 8] && owned.count == 2,
+                     "an icon macOS held no value for goes back to having none")
+        try apply([])
+        suite.expect(values == [focus: 18, sound: 8], "an icon shown while active keeps that setting")
+        suite.expect(try !apply([]).changed && owned.isEmpty, "a confirmed restore clears the journal")
+
+        // The user changes a hidden icon in System Settings.
+        try apply([wifi])
+        values[wifi] = 2
+        try apply([])
+        suite.expect(values[wifi] == 2 && owned.isEmpty, "a value the user chose meanwhile is kept")
+        values[wifi] = 0
+        try apply([wifi])
+        suite.expect(values[wifi] == 0 && owned.isEmpty, "an unknown value is never changed")
+
+        values[wifi] = 2
+        failing = true
+        suite.expect((try? apply([wifi])) == nil && owned == ["WiFi": 2], "a failed change keeps its journal")
+        failing = false
+        try apply([])
+        suite.expect(values[wifi] == 2 && owned.isEmpty, "and clears once the icon is known to be back")
+        suite.expect(MenuBarAppSelection.hidden([wifi.id: "hidden"], state: .collapsed, alwaysEnabled: true) == [wifi.id]
+                     && MenuBarSystemIcon.allCases.allSatisfy { !["Clock", "BentoBox-0", "AudioVideoModule"].contains($0.rawValue) },
+                     "system icons follow the same groups, without the clock or privacy indicators")
+    }
+
     private static func preferences(_ suite: TestSuite) {
         suite.expect(Defaults.registeredDefaults[DefaultsKey.menuBarHiderByApp] as? Bool == true,
                      "granting the folder is the only step needed to hide by app")
         let keys = SettingsBackupSupport.exportKeys()
         suite.expect(keys.contains(DefaultsKey.menuBarHiderByApp), "the mode travels in a backup")
         suite.expect(keys.isDisjoint(with: [DefaultsKey.menuBarHiderApps, DefaultsKey.menuBarHiderOwned,
-                                            DefaultsKey.menuBarHiderVisibilityBookmark]),
+                                            DefaultsKey.menuBarHiderSystemOwned, DefaultsKey.menuBarHiderVisibilityBookmark]),
                      "folder access, chosen apps and pending restores stay on this Mac")
         suite.expect(AppFeature.menuBarHider.permissions == [.filesAndFolders]
                      && AppFeature.menuBarHider.onboardingPermissions.isEmpty
@@ -212,11 +257,13 @@ enum MenuBarAppTests {
         suite.expect(reportsFolder(byApp: true, granted: true) && !reportsFolder(byApp: false, granted: true)
                      && !reportsFolder(byApp: true, granted: false),
                      "folder access is listed only while hiding by app uses it")
+        // Product names, and Focus in Dutch, read the same as in English.
+        let names = Set(["Wi-Fi", "Bluetooth", "AirDrop", "Focus"])
         let english = Mirror(reflecting: MenuBarByAppStrings.enUS).children.map { $0.value as? String ?? "" }
         for language in AppLanguage.allCases {
             let texts = Mirror(reflecting: FeatureStrings.menuBarByApp(language)).children.map { $0.value as? String ?? "" }
             suite.expect(texts.allSatisfy { !$0.isEmpty }
-                         && (language == .enUS || zip(texts, english).allSatisfy { $0 != $1 }),
+                         && (language == .enUS || zip(texts, english).allSatisfy { $0 != $1 || names.contains($0) }),
                          "hiding by app is translated for \(language)")
         }
     }

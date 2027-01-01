@@ -1058,6 +1058,7 @@ enum DefaultsKey {
     static let menuBarHiderByApp = "menuBarHiderByApp"
     static let menuBarHiderApps = "menuBarHiderApps"
     static let menuBarHiderOwned = "menuBarHiderOwned"
+    static let menuBarHiderSystemOwned = "menuBarHiderSystemOwned"
     static let menuBarHiderVisibilityBookmark = "menuBarHider.directory.group.com.apple.controlcenter"
     static let menuBarHiderCollapsed = "menuBarHiderCollapsed"
     static let menuBarHiderAlwaysHiddenEnabled = "menuBarHiderAlwaysHiddenEnabled"
