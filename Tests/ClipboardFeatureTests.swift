@@ -395,6 +395,11 @@ enum ClipboardFeatureTests {
         let host = PanelPlacementHost()
         let defaults = PanelPlacementHost.UserDefaults.standard
         let workspace = PanelPlacementHost.NSWorkspace.shared
+        // The opening path checks whether the Features hub left the feature
+        // installed, so the test has to opt in the same way a person would.
+        let availabilityKey = AppFeature.clipboardHistory.availabilityKey
+        let previousAvailability = UserDefaults.standard.object(forKey: availabilityKey)
+        UserDefaults.standard.set(true, forKey: availabilityKey)
         let panel = host.openingPanel
         panel.isReleasedWhenClosed = false
         host.observePanelGeometry(panel)
@@ -403,6 +408,11 @@ enum ClipboardFeatureTests {
             panel.close()
             workspace.accessibilityDisplayShouldReduceMotion = false
             defaults.removePersistentDomain(forName: PanelPlacementHost.UserDefaults.name)
+            if let previousAvailability {
+                UserDefaults.standard.set(previousAvailability, forKey: availabilityKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: availabilityKey)
+            }
         }
         defaults.removePersistentDomain(forName: PanelPlacementHost.UserDefaults.name)
         host.showHistoryWindow()
