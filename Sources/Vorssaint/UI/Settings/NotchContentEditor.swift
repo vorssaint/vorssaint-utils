@@ -176,6 +176,13 @@ struct NotchPagePreview: View {
             } else {
                 NotchEmptyView(symbol: "sparkles", message: FeatureStrings.notchEditor(l10n.language).agentsSummary)
             }
+        case .forge:
+            // Off, nothing signs in or reads, so the page would wait forever.
+            if NotchForgeSupport.isEnabled() {
+                NotchForgeView(size: size)
+            } else {
+                NotchEmptyView(symbol: NotchModule.forge.symbol, message: FeatureStrings.forge(l10n.language).editorSummary)
+            }
         // The live area belongs to the island; the preview explains it instead.
         case .watch: NotchWatchView(size: size)
         }
@@ -405,6 +412,7 @@ extension NotchModule {
         case .downloads: return .blue
         case .scratchpad: return .yellow
         case .agents: return Color(red: 0.85, green: 0.47, blue: 0.34)
+        case .forge: return Color(red: 0.31, green: 0.34, blue: 0.40)
         case .watch: return .purple
         }
     }
