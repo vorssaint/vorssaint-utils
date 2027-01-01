@@ -219,6 +219,7 @@ enum SettingsBackupSupport {
         DefaultsKey.fanControlInterruptedStop,
         DefaultsKey.fanControlDismissedStop,
         DefaultsKey.fanControlHelperVersion,
+        DefaultsKey.batteryControlHelperRequested,
         // Control left running on one Mac must not start fans on another.
         DefaultsKey.fanControlResumeConfiguration,
         DefaultsKey.switcherNativeHotkeysSuppressed,
