@@ -126,6 +126,17 @@ enum TextSnippetExpansionTests {
             PastePlainService.shared.holdsStandardPaste = false
         }
         defer { reset() }
+        // The snippet library erases nothing, so only the destination can stop it.
+        for changes in [false, true] {
+            reset()
+            var isTarget = true
+            TransientPaste.shared.whileWaiting = { if changes { isTarget = false } }
+            _ = postExpansion(deleteCount: 0, typedTrigger: "", text: "secret\nnext line",
+                              trailingKeyCode: nil, trailingFlags: [], destination: { (isTarget, 42) })
+            suite.expect(log == ["modifiers up"] + (changes ? [] : ["paste secret\nnext line"]),
+                         "a delayed paste goes out only while the destination stays the same")
+        }
+
         let completion = (range: NSRange(location: 6, length: 2), textLength: 8)
         let deletes = { (count: Int) in Array(repeating: "⌫", count: count) }
 
