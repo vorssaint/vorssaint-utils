@@ -8,6 +8,7 @@ struct NotchAgentsView: View {
     let size: CGSize
     @ObservedObject private var usage = AgentUsageService.shared
     @ObservedObject private var accounts = CodexProfileLimitsService.shared
+    @ObservedObject private var antigravity = AntigravityUsageService.shared
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.notchSettingsPreview) private var preview
     @AppStorage(DefaultsKey.notchAgentsPeriod) private var period = AgentPeriod.today.rawValue
@@ -19,6 +20,7 @@ struct NotchAgentsView: View {
     @AppStorage(DefaultsKey.notchAgentsOpenCode) private var opencode = true
     @AppStorage(DefaultsKey.notchAgentsCopilot) private var copilot = true
     @AppStorage(DefaultsKey.notchAgentsCursor) private var cursor = true
+    @AppStorage(DefaultsKey.notchAgentsAntigravity) private var antigravityEnabled = false
 
     private var text: NotchAgentStrings { FeatureStrings.notchAgents(l10n.language) }
     private var chosenPeriod: AgentPeriod { AgentPeriod(rawValue: period) ?? .today }
@@ -31,11 +33,12 @@ struct NotchAgentsView: View {
     }
 
     /// Only agents that left something on this Mac, or whose accounts were
-    /// added, get cards.
+    /// configured, get cards.
     private var providers: [AgentProvider] {
-        _ = (claude, codex, opencode, copilot, cursor)
+        _ = (claude, codex, opencode, copilot, cursor, antigravityEnabled)
         return NotchAgentSupport.pageProviders(snapshot: usage.snapshot, hasCodexAccounts: !codexAccounts.isEmpty,
-                                               hasClaudeAccount: !usage.claudeProfile.isDefault)
+                                               hasClaudeAccount: !usage.claudeProfile.isDefault,
+                                               hasAntigravityAccount: antigravity.configured)
     }
 
     private var rows: [[NotchAgentTile]] {
@@ -44,6 +47,7 @@ struct NotchAgentsView: View {
         return NotchAgentSupport.rows(NotchAgentSupport.tiles(cards: NotchAgentSupport.cards(), providers: providers,
                                                               codexAccounts: codexAccounts.map(\.id),
                                                               claudeAccount: usage.claudeProfile.isDefault ? nil : usage.claudeProfile.id,
+                                                              antigravityAccounts: antigravity.readings.map(\.id),
                                                               snapshot: usage.snapshot),
                                       width: size.width)
     }
@@ -147,6 +151,21 @@ struct NotchAgentsView: View {
                 plan: usage.snapshot.plans[.claude]?.name, checking: usage.claudeAccountChecking,
                 failure: usage.claudeAccountFailure.map(text.claudeCode), refreshHint: strings.refreshHint,
                 checkLabel: strings.check, refresh: usage.checkClaudeAccount)
+        }
+        if tile.provider == .antigravity {
+            let strings = FeatureStrings.codexAccounts(l10n.language)
+            let reading = antigravity.readings.first { $0.id == tile.accountID }
+            let failure = antigravity.failure.map { failure -> String in
+                switch failure {
+                case .missing: return text.notFound
+                case .unavailable, .invalidResponse, .cancelled: return strings.failed
+                }
+            }
+            return NotchAgentAccount(name: reading?.name ?? "Antigravity CLI",
+                limits: reading?.currentLimits(at: now), plan: nil, checking: antigravity.checking,
+                failure: failure, refreshHint: strings.refreshHint, checkLabel: strings.check) {
+                antigravity.refresh(force: true)
+            }
         }
         guard let id = tile.accountID, let state = codexAccounts.first(where: { $0.id == id }) else { return nil }
         let strings = FeatureStrings.codexAccounts(l10n.language)
@@ -378,6 +397,7 @@ private struct NotchAgentLimitsCard: View {
         switch window.kind {
         case .session: return text.session
         case .weekly: return window.scope.map { "\(text.weekly) · \($0)" } ?? text.weekly
+        case .monthly: return window.scope.map { "\(text.month) · \($0)" } ?? text.month
         case .other:
             guard let minutes = window.minutes else { return window.scope ?? text.readoutLimit }
             return AgentFormat.duration(TimeInterval(minutes) * 60, locale: locale, units: 1)
