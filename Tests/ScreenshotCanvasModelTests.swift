@@ -27,6 +27,7 @@ enum ScreenshotCanvasModelTests {
         let currentDisplayZoom: CGFloat = 1
         var editingText = ""
         var newTextID: UUID?
+        var keepsCreationToolWhenSelecting = false
         var cropDraft: CGRect?
         let scale: CGFloat = 1
         var tool: ScreenshotSupport.Tool = .select
