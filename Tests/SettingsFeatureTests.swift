@@ -595,6 +595,10 @@ enum SettingsFeatureTests {
         suite.expect(backupKeys.contains(DefaultsKey.dockClickHide)
                 && backupKeys.contains(DefaultsKey.panelControlDockClickHide),
                "Dock hiding and its panel visibility travel with the settings backup")
+        suite.expect(backupKeys.contains(DefaultsKey.finderFolderDropEnabled)
+                && backupKeys.contains(DefaultsKey.finderFolderDropShortcut)
+                && backupKeys.contains(AppFeature.finderFolderDrop.availabilityKey),
+               "folder drop enablement and availability travel with settings backup")
         suite.expect(backupKeys.contains(DefaultsKey.finderRenameEnabled)
                 && backupKeys.contains(DefaultsKey.finderRenameShortcut),
                "the Finder rename choice and shortcut travel with the settings backup")

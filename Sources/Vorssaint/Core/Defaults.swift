@@ -190,6 +190,8 @@ enum DefaultsKey {
     static let preferredInputDevice = "preferredInputDevice" // audio input device UID
     static let finderCutPasteEnabled = "finderCutPasteEnabled"
     static let finderCutPasteShowHUD = "finderCutPasteShowHUD"
+    static let finderFolderDropEnabled = "finderFolderDropEnabled"
+    static let finderFolderDropShortcut = "finderFolderDropShortcut"
     static let finderRenameEnabled = "finderRenameEnabled"
     static let finderRenameShortcut = "finderRenameShortcut"
     static let finderNewFileEnabled = "finderNewFileEnabled"
@@ -1915,6 +1917,8 @@ enum Defaults {
         DefaultsKey.diskEjectExcludedVolumes: [String](),
         DefaultsKey.pastePlainEnabled: false,
         DefaultsKey.pastePlainShortcut: GlobalShortcut.pastePlainDefault.storageValue,
+        DefaultsKey.finderFolderDropEnabled: false,
+        DefaultsKey.finderFolderDropShortcut: GlobalShortcutRole.clearedShortcutStorageValue,
         DefaultsKey.finderRenameEnabled: false,
         DefaultsKey.finderRenameShortcut: GlobalShortcut.finderRenameDefault.storageValue,
         DefaultsKey.finderNewFileEnabled: false,

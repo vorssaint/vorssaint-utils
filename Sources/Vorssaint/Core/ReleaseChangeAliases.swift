@@ -94,6 +94,7 @@ enum ReleaseChangeAliases {
             "clear unpinned", "clipboard previews", "clipboard items"]
         case .pastePlain: return ["paste as plain text", "paste plain text"]
         case .finderCutPaste: return ["cut & paste", "cut and paste", "cut files", "finder cut", "cut operations"]
+        case .finderFolderDrop: return ["finder folder drop", "cascading folders", "spring-loaded folders"]
         case .finderRename: return ["finder shortcuts", "rename shortcut", "renames selected files"]
         case .finderNewFile: return ["finder new file", "new file from finder", "new file context menu"]
         case .shelf: return [.exact("Shelf"), .island("shelf"), "drop zone", "docked shelf", "temporary shelf",

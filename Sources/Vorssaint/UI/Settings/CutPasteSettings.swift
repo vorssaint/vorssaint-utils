@@ -9,6 +9,7 @@ struct CutPasteSettings: View {
     @ObservedObject private var service = FinderCutPaste.shared
     @AppStorage(DefaultsKey.finderCutPasteEnabled) private var enabled = false
     @AppStorage(DefaultsKey.finderCutPasteShowHUD) private var showHUD = true
+    @AppStorage(DefaultsKey.finderFolderDropEnabled) private var folderDropEnabled = false
     @AppStorage(DefaultsKey.finderRenameEnabled) private var renameEnabled = false
     @AppStorage(DefaultsKey.finderRenameShortcut) private var renameShortcutRaw =
         GlobalShortcut.finderRenameDefault.storageValue
@@ -27,6 +28,7 @@ struct CutPasteSettings: View {
     private var needsAccessibility: Bool {
         (AppFeature.finderCutPaste.isAvailable && enabled)
             || (AppFeature.finderRename.isAvailable && renameEnabled)
+            || (AppFeature.finderFolderDrop.isAvailable && folderDropEnabled)
     }
 
     var body: some View {
@@ -132,6 +134,36 @@ struct CutPasteSettings: View {
                     Text(renameText.hubTitle)
                 }
                 .settingsFormSectionAnchor(.finderRename)
+            }
+
+            if AppFeature.finderFolderDrop.isAvailable {
+                Section {
+                    Toggle(FeatureStrings.finderFolderDrop(l10n.language).title, isOn: $folderDropEnabled)
+                        .onChange(of: folderDropEnabled) { _, _ in FinderFolderDropService.shared.syncWithPreferences() }
+                    Text(FeatureStrings.finderFolderDrop(l10n.language).description)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    ShortcutPreferenceRow(role: .finderFolderDrop, isEnabled: folderDropEnabled,
+                                          label: FeatureStrings.finderFolderDrop(l10n.language).shortcutLabel,
+                                          includeInactiveConflicts: true,
+                                          additionalConflict: { shortcut in
+                        guard AppFeature.windowLayout.isAvailable else { return nil }
+                        return WindowLayoutService.shared.shortcutConflictTitle(shortcut)
+                    }) {
+                        FinderFolderDropService.shared.syncWithPreferences()
+                    }
+                    Text(FeatureStrings.finderFolderDrop(l10n.language).shortcutHelp)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if folderDropEnabled {
+                        Button(FeatureStrings.hub(l10n.language).permAutomationFinder) {
+                            DispatchQueue.global(qos: .userInitiated).async {
+                                _ = AppleScriptRunner.consentToAutomate(bundleID: "com.apple.finder")
+                            }
+                        }
+                    }
+                }
+                .settingsFormSectionAnchor(.finderFolderDrop)
             }
 
             if AppFeature.finderNewFile.isAvailable {

@@ -390,6 +390,8 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Wallpaper/WallpaperSupport.swift
         Sources/Vorssaint/UI/MenuPanel/WallpaperThumbnailView.swift
         Sources/Vorssaint/Core/ScratchpadStrings.swift
+        Sources/Vorssaint/Core/FinderFolderDropStrings.swift
+        Sources/Vorssaint/Services/Finder/FinderFolderDropSupport.swift
         Sources/Vorssaint/Core/FinderRenameStrings.swift
         Sources/Vorssaint/Core/FinderNewFileStrings.swift
         Sources/Vorssaint/Core/FinderNewFileSupport.swift
