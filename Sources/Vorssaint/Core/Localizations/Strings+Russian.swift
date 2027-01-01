@@ -760,6 +760,8 @@ extension Strings {
         monitorMenuBarSection: "В строке меню",
         monitorMenuBarPreview: "Предпросмотр строки меню",
         monitorMenuBarCaption: "Выберите, что показывать рядом со значком в строке меню.",
+        monitorAverageFanRPM: "Средние обороты",
+        monitorAverageFanRPMCaption: "Показывает одно среднее значение частоты вращения вместо показаний каждого вентилятора.",
         monitorCombineTemperatures: "Объединять нагрузку и температуру",
         monitorCombineTemperaturesCaption: "Когда включены и нагрузка, и температура одного и того же элемента, показывать их одним блоком.",
         monitorSeparateMenuBarMetrics: "Выводить метрики отдельными элементами",
