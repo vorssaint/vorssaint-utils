@@ -10,8 +10,10 @@ enum ScreenshotImageLayerTests {
             let strings = FeatureStrings.screenshot(language)
             suite.expect([strings.toolExpandCanvas, strings.pastedImage,
                           strings.canvasFillWhite, strings.canvasFillTransparent,
-                          strings.canvasFillCustom].allSatisfy { !$0.isEmpty },
-                         "canvas controls are localized in \(language.rawValue)")
+                          strings.canvasFillCustom, strings.toolVisibilityToggle,
+                          strings.toolVisibilityCaption, strings.toolVisibilityLocked]
+                .allSatisfy { !$0.isEmpty },
+                         "canvas and visibility controls are localized in \(language.rawValue)")
         }
         suite.expect(ScreenshotSupport.Tool.ordered(from: "crop,image,arrow").prefix(2)
                      .elementsEqual([.crop, .arrow]), "stored internal content id cannot become a tool")

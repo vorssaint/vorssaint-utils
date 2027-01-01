@@ -257,7 +257,8 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         self.scale = scale
         let defaults = UserDefaults.standard
         tool = ScreenshotSupport.Tool.startingTool(
-            remembered: defaults.string(forKey: DefaultsKey.screenshotLastTool))
+            remembered: defaults.string(forKey: DefaultsKey.screenshotLastTool),
+            orderRaw: defaults.string(forKey: DefaultsKey.screenshotToolOrder))
         color = ScreenshotSupport.ColorID.sanitized(
             defaults.string(forKey: DefaultsKey.screenshotLastColor))
         stroke = ScreenshotSupport.StrokeID.sanitized(
