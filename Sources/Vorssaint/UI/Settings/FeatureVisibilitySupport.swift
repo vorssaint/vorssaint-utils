@@ -186,6 +186,7 @@ final class SettingsRouter: ObservableObject {
     @Published var page: SettingsPage = .general {
         didSet {
             guard page != oldValue else { return }
+            if oldValue == .homebrew { showingHomebrewAutoUpdates = false }
             destination = FeatureSettingsDestination(page)
             sidebarFeature = nil
             pendingDestinationRequest = nil
@@ -212,6 +213,12 @@ final class SettingsRouter: ObservableObject {
     /// One-shot hint for the Dynamic Island page to show the companion's tab,
     /// where its settings live. Consumed and cleared on arrival.
     @Published var notchCompanion = false
+    @Published var showingHomebrewAutoUpdates = false
+
+    func openHomebrewAutoUpdates() {
+        request(FeatureSettingsDestination(.homebrew))
+        showingHomebrewAutoUpdates = true
+    }
 
     private var history = [HistoryEntry(destination: FeatureSettingsDestination(.general),
                                         sidebarFeature: nil)]

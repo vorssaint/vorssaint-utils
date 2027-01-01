@@ -9,6 +9,8 @@ struct PanelHomebrewView: View {
 
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var homebrew = HomebrewManager.shared
+    @ObservedObject private var scheduler = HomebrewAutoUpdateScheduler.shared
+    @AppStorage(DefaultsKey.homebrewAutoMode) private var autoMode = HomebrewAutoUpdateMode.formulaeOnly
     @Environment(\.notchPresentation) private var inNotch
     @State private var query = ""
     @State private var searchKind: HomebrewPackageKind = .cask
@@ -78,7 +80,24 @@ struct PanelHomebrewView: View {
         HStack(spacing: 8) {
             Label(l10n.s.homebrewName, systemImage: "shippingbox")
                 .font(.system(size: 12, weight: .semibold))
-            Spacer()
+                .fixedSize()
+            Button {
+                SettingsRouter.shared.openHomebrewAutoUpdates()
+                appDelegate()?.openSettingsWindow()
+            } label: {
+                if let nextRun = scheduler.nextRun {
+                    autoUpdateStatus(nextRun)
+                } else {
+                    Text(FeatureStrings.homebrewAutoUpdate(l10n.language).setup)
+                        .font(.system(size: 10, weight: .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(FeatureStrings.homebrewAutoUpdate(l10n.language).title)
+            Spacer(minLength: 0)
             Button(action: onClose) {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 14))
@@ -88,6 +107,25 @@ struct PanelHomebrewView: View {
             .buttonStyle(.plain)
             .help(l10n.s.uninstallerCancel)
         }
+    }
+
+    private func autoUpdateStatus(_ nextRun: Date) -> some View {
+        let strings = FeatureStrings.homebrewAutoUpdate(l10n.language)
+        let selection = strings.modeTitle(autoMode, l10n.s)
+        let date = nextRun.formatted(.dateTime.day().month().hour().minute().locale(l10n.language.formattingLocale()))
+        let details = String(format: strings.nextRunFormat, date) + "\n" + selection
+        return HStack(spacing: 4) {
+            Image(systemName: "checkmark.circle.fill")
+            Text(strings.enabledStatus)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(.green)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(strings.enabledStatus)
+        .accessibilityValue(details)
+        .help(details)
     }
 
     private var missingState: some View {
@@ -362,6 +400,8 @@ struct PanelHomebrewView: View {
                     }
                     .layoutPriority(1)
                     Spacer(minLength: 0)
+                    HomebrewAdminWarning(package: package, manual: homebrew.adminUpdateIDs.contains(package.id),
+                                         language: l10n.language)
                     if let popularity = package.popularity {
                         popularityBadge(popularity)
                     }
@@ -482,6 +522,11 @@ struct PanelHomebrewView: View {
                         .lineLimit(2)
                     statusBadge(package)
                     Spacer(minLength: 0)
+                }
+                if homebrew.adminUpdateIDs.contains(package.id) {
+                    Label(FeatureStrings.homebrewAutoUpdate(l10n.language).manual, systemImage: "lock.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
                 }
                 if let desc = package.desc, !desc.isEmpty {
                     Text(desc)

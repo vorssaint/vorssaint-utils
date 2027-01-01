@@ -3491,7 +3491,18 @@ enum CommandBarTerminationContract {
             return relaunchAllowed
         }
     }
+    final class AutomaticUpdates {
+        static var shared = AutomaticUpdates()
+        var pending = false
+        var finish: (() -> Void)?
+        func beginTermination() -> Bool { pending }
+        func finishBeforeTermination(_ completion: @escaping () -> Void) {
+            if pending { finish = completion } else { completion() }
+        }
+        func cancelTermination() { pending = false }
+    }
     class Fixture {
+        typealias HomebrewAutoUpdateScheduler = AutomaticUpdates
         typealias ScreenRecorderService = Recorder
         typealias ScreenCaptureService = ScreenshotCountdownTests.ScreenCaptureService
         typealias NSApplication = Application
@@ -3528,6 +3539,7 @@ enum CommandBarTerminationContract {
     static func run(_ suite: TestSuite) {
         func reset(borrowed: Bool) -> (Host, Application) {
             Recorder.shared = Recorder()
+            AutomaticUpdates.shared = AutomaticUpdates()
             Finder.io = FinderNewFileIO()
             Finder.closing = false
             Runtime.shared = Runtime()
@@ -3549,6 +3561,18 @@ enum CommandBarTerminationContract {
             Bar.instance = nil
             CommandBarInputSourceContract.reset(notices: false)
         }
+        let (updating, updatingApp) = reset(borrowed: false)
+        AutomaticUpdates.shared.pending = true
+        suite.expect(updating.applicationShouldTerminate(updatingApp) == .terminateLater,
+                     "an automatic Homebrew update defers immediate quit")
+        let timeout = Date(timeIntervalSinceNow: 2)
+        while AutomaticUpdates.shared.finish == nil && Date() < timeout {
+            _ = RunLoop.current.run(mode: .modalPanel, before: Date(timeIntervalSinceNow: 0.005))
+        }
+        suite.expect(updatingApp.replies.isEmpty && AutomaticUpdates.shared.finish != nil,
+                     "AppKit gets no reply until the automatic worker drains")
+        AutomaticUpdates.shared.finish?()
+        suite.expect(updatingApp.replies == [true], "automatic drain completes the pending quit")
         let (idle, idleApp) = reset(borrowed: false)
         suite.expect(idle.applicationShouldTerminate(idleApp) == .terminateNow
                      && idleApp.replies.isEmpty,

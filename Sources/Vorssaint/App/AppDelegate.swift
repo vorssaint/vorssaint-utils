@@ -115,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // timer or shortcut. The onboarding can replace this set after the
         // person chooses what they actually want.
         FeaturePreset.prepareFirstRunAvailability(preserving: configuredFeatureKeys)
+        HomebrewAutoUpdateScheduler.shared.start()
 
         // Redo a launch at login registration the system lost. The stored
         // choice is the last thing the user expressed in the app; startup
@@ -357,33 +358,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let finderPending = FinderNewFileService.beginTermination()
         _ = ScreenCaptureService.shared.cancelCountdownIfActive()
         let audioPending = ScreenRecorderService.shared.beginTermination()
-        if !finderPending && !audioPending && InputSourceBorrow.restoreTo == nil {
+        let homebrew = HomebrewAutoUpdateScheduler.shared
+        let brewPending = homebrew.beginTermination()
+        if !finderPending && !audioPending && !brewPending && InputSourceBorrow.restoreTo == nil {
             guard FeatureRuntime.shared.prepareRelaunchIfRequested() else {
                 FinderNewFileService.cancelTermination()
                 ScreenRecorderService.shared.cancelTermination()
+                homebrew.cancelTermination()
                 return .terminateCancel
             }
             return .terminateNow
         }
         terminationPreparationPending = true
-        // AppKit can wait inside a main-queue callback. Both barriers deliver
+        // AppKit can wait inside a main-queue callback. All barriers deliver
         // on the main run loop in its ordinary and modal modes.
         ScreenRecorderService.shared.finishAudioBeforeTermination { [weak self] in
             FinderNewFileService.finishPendingIOBeforeTermination { [weak self] in
-                InputSourceBorrow.restore()
-                let accepted = FeatureRuntime.shared.prepareRelaunchIfRequested()
-                if !accepted {
-                    FinderNewFileService.cancelTermination()
-                    ScreenRecorderService.shared.cancelTermination()
+                homebrew.finishBeforeTermination { [weak self] in
+                    InputSourceBorrow.restore()
+                    let accepted = FeatureRuntime.shared.prepareRelaunchIfRequested()
+                    if !accepted {
+                        FinderNewFileService.cancelTermination()
+                        ScreenRecorderService.shared.cancelTermination()
+                        homebrew.cancelTermination()
+                    }
+                    self?.terminationPreparationPending = false
+                    sender.reply(toApplicationShouldTerminate: accepted)
                 }
-                self?.terminationPreparationPending = false
-                sender.reply(toApplicationShouldTerminate: accepted)
             }
         }
         return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        HomebrewAutoUpdateScheduler.shared.stop()
         isTerminating = true
         InputSourceBorrow.restore()
         if AppFeature.notch.isAvailable { NotchService.shared.stop(restoreCapture: false) }

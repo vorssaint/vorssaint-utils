@@ -26,6 +26,11 @@ struct HomebrewPackage: Identifiable, Hashable {
     /// Installed formulae this package needs, as brew names them: the runtime
     /// closure for a formula, the declared formulae for a cask.
     var requires: [String] = []
+    var selfUpdating = false
+    var hasInstaller = false
+    var hasPrivilegedSteps = false
+    var mayRequireAdmin: Bool { hasInstaller || hasPrivilegedSteps }
+    var isPinned = false
 
     var id: String { "\(kind.rawValue):\(name)" }
     var isInstalled: Bool { installedVersion != nil }
@@ -219,6 +224,7 @@ struct HomebrewPopularity: Hashable {
 struct HomebrewCommand: Equatable {
     let executable: String
     let arguments: [String]
+    var unattended = false
 }
 
 struct HomebrewOperation {
@@ -266,12 +272,13 @@ enum HomebrewOperationPhase: Equatable {
     case refreshing
 }
 
-enum HomebrewOperationResult: Equatable {
+enum HomebrewOperationResult: String, Equatable {
     case running
     case succeeded
     case failed
     case cancelled
     case needsTerminal
+    case partial
 }
 
 /// Dismissal policy for a finished operation's status card. Issue #566: the
@@ -286,7 +293,7 @@ enum HomebrewCompletedOperationCleanup {
         case .running: return nil
         case .succeeded: return 8
         case .cancelled: return 6
-        case .failed, .needsTerminal: return nil
+        case .partial, .failed, .needsTerminal: return nil
         }
     }
 }
@@ -319,6 +326,7 @@ struct HomebrewOperationStatus: Equatable {
     var finishedAt: Date?
     var lastActivity: String?
     var fromUninstaller = false
+    var isAutomatic = false
 
     var isActive: Bool {
         result == .running
@@ -437,9 +445,9 @@ enum HomebrewCommandBuilder {
         return HomebrewCommand(executable: brewPath, arguments: args)
     }
 
-    static func upgrade(brewPath: String, package: HomebrewPackage) -> HomebrewCommand {
+    static func upgrade(brewPath: String, package: HomebrewPackage, explicitKind: Bool = false) -> HomebrewCommand {
         var args = ["upgrade"]
-        if package.kind == .cask { args.append("--cask") }
+        if explicitKind || package.kind == .cask { args.append("--" + package.kind.rawValue) }
         args.append(package.name)
         return HomebrewCommand(executable: brewPath, arguments: args)
     }
@@ -790,9 +798,7 @@ enum HomebrewProgressParser {
 
 enum HomebrewParser {
     static func parseInfoJSON(_ data: Data) throws -> [HomebrewPackage] {
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return []
-        }
+        let root = try packageLists(data)
         let formulae = (root["formulae"] as? [[String: Any]] ?? []).compactMap(parseFormula)
         let casks = (root["casks"] as? [[String: Any]] ?? []).compactMap(parseCask)
         return (formulae + casks).sorted { lhs, rhs in
@@ -802,19 +808,16 @@ enum HomebrewParser {
     }
 
     static func parseInfoCommandOutput(_ output: String) throws -> [HomebrewPackage] {
-        let data = Data(output.utf8)
-        do {
-            return try parseInfoJSON(data)
-        } catch {
-            for json in balancedJSONObjects(in: output) {
-                let jsonData = Data(json.utf8)
-                guard isInfoJSONObject(jsonData) else { continue }
-                if let packages = try? parseInfoJSON(jsonData) {
-                    return packages
-                }
-            }
-            throw error
+        try parsePackageOutput(output, parse: parseInfoJSON)
+    }
+
+    /// The installed list is indexed by ID when reconciling search results.
+    static func parseInstalledPackages(_ output: String) throws -> [HomebrewPackage] {
+        let packages = try parseInfoCommandOutput(output)
+        guard Set(packages.map(\.id)).count == packages.count else {
+            throw CocoaError(.propertyListReadCorrupt)
         }
+        return packages
     }
 
     static func parseSearchOutput(_ output: String,
@@ -901,28 +904,45 @@ enum HomebrewParser {
                                   appPaths: appPaths)
     }
 
-    static func parseOutdatedJSON(_ data: Data) throws -> [String: HomebrewPackageUpdate] {
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return [:]
+    // A diagnostic object must not look like a successful empty inventory
+    // and clear outstanding manual updates.
+    private static func packageLists(_ data: Data) throws -> [String: Any] {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              root["formulae"] != nil || root["casks"] != nil,
+              root["formulae"] == nil || root["formulae"] is [[String: Any]],
+              root["casks"] == nil || root["casks"] is [[String: Any]] else {
+            throw CocoaError(.propertyListReadCorrupt)
         }
+        return root
+    }
+
+    static func parseOutdatedJSON(_ data: Data) throws -> [String: HomebrewPackageUpdate] {
+        let root = try packageLists(data)
         let formulae = (root["formulae"] as? [[String: Any]] ?? [])
             .compactMap { parseOutdatedItem($0, kind: .formula) }
         let casks = (root["casks"] as? [[String: Any]] ?? [])
             .compactMap { parseOutdatedItem($0, kind: .cask) }
-        return Dictionary(uniqueKeysWithValues: (formulae + casks).map { ($0.id, $0) })
+        var updates: [String: HomebrewPackageUpdate] = [:]
+        for update in formulae + casks {
+            guard updates[update.id] == nil else { throw CocoaError(.propertyListReadCorrupt) }
+            updates[update.id] = update
+        }
+        return updates
     }
 
     static func parseOutdatedCommandOutput(_ output: String) throws -> [String: HomebrewPackageUpdate] {
-        let data = Data(output.utf8)
+        try parsePackageOutput(output, accepting: isOutdatedJSONObject, parse: parseOutdatedJSON)
+    }
+
+    /// Homebrew may print diagnostics around the JSON on the merged pipe.
+    private static func parsePackageOutput<T>(_ output: String, accepting: (Data) -> Bool = { _ in true },
+                                              parse: (Data) throws -> T) throws -> T {
         do {
-            return try parseOutdatedJSON(data)
+            return try parse(Data(output.utf8))
         } catch {
-            for json in balancedJSONObjects(in: output) {
-                let jsonData = Data(json.utf8)
-                guard isOutdatedJSONObject(jsonData) else { continue }
-                if let updates = try? parseOutdatedJSON(jsonData) {
-                    return updates
-                }
+            for object in balancedJSONObjects(in: output) {
+                let data = Data(object.utf8)
+                if accepting(data), let result = try? parse(data) { return result }
             }
             throw error
         }
@@ -950,7 +970,19 @@ enum HomebrewParser {
                                stableVersion: stable,
                                homepage: item["homepage"] as? String,
                                installedOnRequest: onRequestFlags.isEmpty ? nil : onRequestFlags.contains(true),
-                               requires: requires)
+                               requires: requires,
+                               isPinned: item["pinned"] as? Bool ?? false)
+    }
+
+    // Homebrew can link tools or remove privileged helpers during a
+    // normal app upgrade. A zap directive only applies to explicit removal.
+    private static func hasPrivilegedStep(_ value: Any) -> Bool {
+        if let values = value as? [Any] { return values.contains(where: hasPrivilegedStep) }
+        guard let fields = value as? [String: Any] else { return false }
+        if fields["sudo"] as? Bool == true || fields["sudo"] as? String == "if_needed" { return true }
+        let paths = fields["delete"] as? [String] ?? [fields["delete"] as? String ?? ""]
+        if paths.contains(where: { $0.hasPrefix("/Library/PrivilegedHelperTools/") }) { return true }
+        return fields.contains { key, child in key != "zap" && hasPrivilegedStep(child) }
     }
 
     private static func parseCask(_ item: [String: Any]) -> HomebrewPackage? {
@@ -964,6 +996,7 @@ enum HomebrewParser {
         }
         let installed = item["installed"] as? String
         let dependsOn = item["depends_on"] as? [String: Any]
+        let artifacts = (item["artifacts"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
         return HomebrewPackage(kind: .cask,
                                name: token,
                                displayName: displayName,
@@ -971,7 +1004,11 @@ enum HomebrewParser {
                                installedVersion: installed?.isEmpty == false ? installed : nil,
                                stableVersion: item["version"] as? String,
                                homepage: item["homepage"] as? String,
-                               requires: dependsOn?["formula"] as? [String] ?? [])
+                               requires: dependsOn?["formula"] as? [String] ?? [],
+                               selfUpdating: item["auto_updates"] as? Bool ?? false,
+                               hasInstaller: artifacts.contains { $0["pkg"] != nil || $0["installer"] != nil },
+                               hasPrivilegedSteps: hasPrivilegedStep(artifacts),
+                               isPinned: item["pinned"] as? Bool ?? false)
     }
 
     private static func parseOutdatedItem(_ item: [String: Any],
@@ -986,13 +1023,6 @@ enum HomebrewParser {
                                      installedVersions: installedVersions,
                                      currentVersion: currentVersion,
                                      isPinned: item["pinned"] as? Bool ?? false)
-    }
-
-    private static func isInfoJSONObject(_ data: Data) -> Bool {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return false
-        }
-        return root["formulae"] != nil || root["casks"] != nil
     }
 
     private static func isOutdatedJSONObject(_ data: Data) -> Bool {

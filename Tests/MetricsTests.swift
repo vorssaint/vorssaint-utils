@@ -242,6 +242,7 @@ struct MetricsTests {
                 CleanerLayoutTests.run(suite)
                 CleanerRowPagingTests.run(suite)
             }),
+            ("homebrew-auto-update", { HomebrewAutoUpdateTests.run(suite) }),
             ("homebrew-filter", { PanelHomebrewFilterPickerTests.run(suite) }),
             ("uninstaller", {
                 HomebrewOwnershipTests.run(suite)

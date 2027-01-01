@@ -159,7 +159,9 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 - **Cleaner.** Remove caches, logs and app leftovers, manually or on a schedule.
 - **Messaging downloads.** Review, organize or move messaging downloads to the Trash using retention rules.
 - **Uninstaller.** Remove apps and review their related caches, preferences and helpers before moving them to the Trash.
-- **Homebrew manager.** Search, install and remove formulae and casks without opening a terminal.
+- **Homebrew manager.** Search, install, upgrade and remove formulae and casks. Click the schedule status in the Homebrew panel to open **Automatic updates**. Scheduling is off by default and works while Vorssaint is running. Choose a 1–24 hour interval or a local time every day, once a week or on selected weekdays. You can skip missed runs or require AC power. **Run now** restarts an interval and preserves fixed calendar times.
+  - Choose formulae only, individual packages or both formulae and casks. Click a warning in the custom list to check how a package will be handled. The default filter disables packages with administrator warnings. Turning it off restores your previous choices. Select All and Clear affect only selectable search results in each group. Pinned versions stay disabled until you unpin them in Homebrew. Installer casks always need a manual upgrade. Self-updating apps are included only when Homebrew lists them as outdated.
+  - Check the last result, package counts and next run in settings. The last automatic log is available until you clear it, another automatic run finishes or Vorssaint quits.
 - **Port manager.** Find processes listening on network ports and stop them with Kill Process when installed.
 
 ### Energy and display

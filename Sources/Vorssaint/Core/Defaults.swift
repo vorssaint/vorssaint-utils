@@ -359,6 +359,23 @@ enum DefaultsKey {
     static let panelUtilityCleaner = "panelUtilityCleaner"
     static let panelUtilityHomebrew = "panelUtilityHomebrew"
     static let homebrewGroupDependencies = "homebrewGroupDependencies"
+    static let homebrewAutoEnabled = "homebrewAutoEnabled"
+    static let homebrewAutoHours = "homebrewAutoHours"
+    static let homebrewAutoFrequency = "homebrewAutoFrequency"
+    static let homebrewAutoTime = "homebrewAutoTime"
+    static let homebrewAutoWeekday = "homebrewAutoWeekday"
+    static let homebrewAutoDays = "homebrewAutoDays"
+    static let homebrewAutoCatchUp = "homebrewAutoCatchUp"
+    static let homebrewAutoACOnly = "homebrewAutoACOnly"
+    static let homebrewAutoMode = "homebrewAutoMode"
+    static let homebrewAutoSelection = "homebrewAutoSelection"
+    static let homebrewAutoOnlyUnflagged = "homebrewAutoOnlyUnflagged"
+    static let homebrewAutoLastRun = "homebrewAutoLastRun"
+    static let homebrewAutoCleanup = "homebrewAutoCleanup"
+    static let homebrewAutoNotify = "homebrewAutoNotify"
+    static let homebrewAutoDeadlineRule = "homebrewAutoDeadlineRule"
+    static let homebrewAutoDeadline = "homebrewAutoDeadline"
+    static let homebrewAutoAdminIDs = "homebrewAutoAdminIDs"
     static let panelUtilityAppUpdates = "panelUtilityAppUpdates"
     static let appUpdatesCheckFrequency = "appUpdatesCheckFrequency"  // off | daily | weekly
     static let appUpdatesIncludeHomebrewApps = "appUpdatesIncludeHomebrewApps"
@@ -1689,6 +1706,19 @@ enum Defaults {
         DefaultsKey.panelUtilityCleaner: true,
         DefaultsKey.panelUtilityHomebrew: true,
         DefaultsKey.homebrewGroupDependencies: true,
+        DefaultsKey.homebrewAutoEnabled: false,
+        DefaultsKey.homebrewAutoHours: 24,
+        DefaultsKey.homebrewAutoFrequency: "interval",
+        DefaultsKey.homebrewAutoTime: 180,
+        DefaultsKey.homebrewAutoWeekday: 1,
+        DefaultsKey.homebrewAutoDays: 62,
+        DefaultsKey.homebrewAutoCatchUp: true,
+        DefaultsKey.homebrewAutoACOnly: false,
+        DefaultsKey.homebrewAutoMode: "formulaeOnly",
+        DefaultsKey.homebrewAutoSelection: [String](),
+        DefaultsKey.homebrewAutoOnlyUnflagged: true,
+        DefaultsKey.homebrewAutoCleanup: false,
+        DefaultsKey.homebrewAutoNotify: false,
         DefaultsKey.panelUtilityAppUpdates: true,
         // The list itself costs nothing until it is opened; only the
         // background check keeps a timer, so it starts off.
