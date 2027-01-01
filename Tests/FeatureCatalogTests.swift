@@ -1823,8 +1823,10 @@ enum FeatureCatalogTests {
         suite.expect(activeSet(.automationFinder, on: [DefaultsKey.finderPasteImageAsFile])
                 == [.finderCutPaste, .uninstaller, .quickToggles],
                "pasting copied images as files engages the shared Finder feature")
-        suite.expect(AppFeature.quickToggles.permissions == [.automationFinder],
-               "the quick toggles need no permission beyond the Trash's Finder ask")
+        suite.expect(AppFeature.quickToggles.permissions == [.automationFinder, .accessibility]
+                && !activeSet(.accessibility).contains(.quickToggles)
+                && activeSet(.accessibility, on: [DefaultsKey.darkModeMoonKeyEnabled]).contains(.quickToggles),
+               "Quick toggles use Accessibility only when the moon-key shortcut is enabled")
         suite.expect(AppFeature.quitApps.permissions.isEmpty
                 && AppFeature.quitApps.onboardingPermissions.isEmpty
                 && AppFeature.quitApps.enabledKeys.isEmpty

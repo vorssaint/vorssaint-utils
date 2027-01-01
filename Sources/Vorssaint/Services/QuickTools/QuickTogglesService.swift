@@ -56,6 +56,7 @@ final class QuickTogglesService: ObservableObject {
     }
 
     func syncWithPreferences() {
+        DarkModeKeyShortcut.shared.syncWithPreferences()
         let available = quitAppsAvailable
         let defaults = UserDefaults.standard
         shortcutRegistrationFailed = !hotkey.sync(
