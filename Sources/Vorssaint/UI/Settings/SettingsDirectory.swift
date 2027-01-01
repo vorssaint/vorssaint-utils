@@ -416,6 +416,8 @@ enum SettingsDirectory {
                                                             s.scrollHorizontalModifierLabel, s.scrollSection]),
                                         (.scrollZoom, [s.zoomSection, s.pinchZoom]),
                                         (.middleClick, [s.middleClickTapPicker, s.middleClickEnable]),
+                                        (.middleClickAutoscroll,
+                                         [FeatureStrings.middleClickAutoscroll(language).title, "autoscroll"]),
                                         (.focusFollowsMouse, [s.focusFollowsMouseName,
                                                               s.focusFollowsMouseDelay,
                                                               s.focusFollowsMouseRaise,
