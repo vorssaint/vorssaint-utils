@@ -192,6 +192,7 @@ final class NotchService: ObservableObject {
     @Published private var fanDetailHeight: CGFloat?
     @Published private(set) var power = PowerReading()
     @Published private var musicDetailVisible = false
+    @Published private(set) var musicExtra: NotchMusicExtra?
     /// Set by the open island while a level reading shows below its page.
     @Published private var levelRowVisible = false
 
@@ -220,6 +221,8 @@ final class NotchService: ObservableObject {
     private var musicDepartureWork: DispatchWorkItem?
     private var presentedMusic: NotchCompactMusicSnapshot?
     private var trackWork: DispatchWorkItem?
+    private var musicExtraMemory = NotchMusicExtraMemory()
+    private var musicExtraWork: DispatchWorkItem?
     /// A new song with no strip song to keep in its place stays out of the
     /// closed island until its notice, as scheduleTrackNotice() explains.
     private var awaitsTrackNotice = false
@@ -933,11 +936,13 @@ final class NotchService: ObservableObject {
             return geometry.sectionPickerSize(count: filteredSections.count)
         }
         let musicExtras = NotchLyricsSupport.isEnabled() || NotchQueueSupport.isEnabled()
+        let extraOpen = musicDetailVisible
+            || musicExtraMemory.active(hasPlayback: NotchMusicService.shared.playback != nil) != nil
         let launcher = QuickLauncherService.shared
         return pageSize(in: expandedGeometry, module: showingAppPanel ? .tools : selected,
                         detail: selectedMetric != nil, panel: showingAppPanel,
                         detailHeight: selectedMetric == .fan ? fanDetailHeight : nil,
-                        musicExtraHeight: musicExtras && musicDetailVisible ? geometry.musicExtrasHeight : 0,
+                        musicExtraHeight: musicExtras && extraOpen ? geometry.musicExtrasHeight : 0,
                         fileMediaHeight: !choosingFileDropDestination && AppFeature.mediaTools.isAvailable
                             && NotchFileToolsService.shared.mediaPresented ? NotchFileToolsService.shared.mediaContentHeight : nil,
                         toolCount: launcher.isEditing || launcher.activeUtility != nil ? nil : launcher.visibleItems.count,
@@ -1333,6 +1338,7 @@ final class NotchService: ObservableObject {
         mascotWasEnabled = mascotEnabled
         let hidingToggled = syncMascotHiding(switchedOn: mascotToggled && mascotEnabled)
         if mascotToggled, !expanded { stageMascotEntrance(arriving: mascotEnabled) }
+        reconcileMusicExtra()
         refreshPresentation(animated: (mascotToggled || hidingToggled) && !expanded)
         syncMascotVisits()
         syncMascotSide()
@@ -1424,6 +1430,7 @@ final class NotchService: ObservableObject {
             commandBarDidClose()
         }
         captureControlsWork?.cancel(); captureControlsWork = nil
+        clearMusicExtra()
         musicDetailVisible = false
         levelRowVisible = false
         pageLayers.removeAll()
@@ -1681,6 +1688,67 @@ final class NotchService: ObservableObject {
               })
         else { return }
         next.makeKey()
+    }
+
+    var isShowingMusicPage: Bool {
+        expanded && !showingCommandBar && !showingSections && !showingAppPanel
+            && selectedMetric == nil && !modules.isEmpty && selected == .music
+    }
+
+    func activeMusicExtra(at now: Date = Date(),
+                          in defaults: UserDefaults = .standard) -> NotchMusicExtra? {
+        musicExtraMemory.active(at: now, in: defaults)
+    }
+
+    func setMusicExtra(_ extra: NotchMusicExtra?, now: Date = Date(),
+                       in defaults: UserDefaults = .standard) {
+        var next = musicExtraMemory
+        next.select(extra, now: now, in: defaults)
+        applyMusicExtraMemory(next, in: defaults)
+    }
+
+    func reconcileMusicExtra(at now: Date = Date(), in defaults: UserDefaults = .standard) {
+        var next = musicExtraMemory
+        next.reconcile(at: now, in: defaults)
+        guard next != musicExtraMemory else { return }
+        applyMusicExtraMemory(next, in: defaults)
+    }
+
+    private func clearMusicExtra() {
+        musicExtraWork?.cancel()
+        musicExtraWork = nil
+        musicExtraMemory = .init()
+        musicExtra = nil
+    }
+
+    private func applyMusicExtraMemory(_ next: NotchMusicExtraMemory,
+                                       in defaults: UserDefaults = .standard) {
+        musicExtraWork?.cancel()
+        musicExtraWork = nil
+        let visible = isShowingMusicPage
+            && next.active(hasPlayback: NotchMusicService.shared.playback != nil, in: defaults) != nil
+        let memoryChanged = next != musicExtraMemory
+        let visibilityChanged = visible != musicDetailVisible
+        if visibilityChanged {
+            mutatePresentation {
+                musicExtraMemory = next
+                musicExtra = next.selected
+                musicDetailVisible = visible
+            }
+        } else if memoryChanged {
+            musicExtraMemory = next
+            musicExtra = next.selected
+        }
+        guard let deadline = next.expiresAt else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.musicExtraMemory.expiresAt == deadline else { return }
+            self.musicExtraWork = nil
+            var expired = self.musicExtraMemory
+            expired.expire(at: deadline)
+            self.applyMusicExtraMemory(expired, in: defaults)
+        }
+        musicExtraWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow), execute: work)
     }
 
     func setMusicDetailsVisible(_ visible: Bool) {

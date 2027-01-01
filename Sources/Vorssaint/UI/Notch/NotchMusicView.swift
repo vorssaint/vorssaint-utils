@@ -8,14 +8,14 @@ struct NotchMusicView: View {
     /// Room lyrics or the queue may add below the player.
     let extrasHeight: CGFloat
     @ObservedObject private var service = NotchMusicService.shared
+    @ObservedObject private var notch = NotchService.shared
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var features = FeatureRuntime.shared
     @ObservedObject private var shuffle = NotchShuffleService.shared
     @AppStorage(DefaultsKey.notchLyricsEnabled) private var lyricsEnabled = true
     @AppStorage(DefaultsKey.notchQueueEnabled) private var queueEnabled = true
     @AppStorage(DefaultsKey.notchMusicShowVolume) private var showVolume = false
-    @State private var extra: MusicExtra?
-    private enum MusicExtra { case lyrics, queue }
+    @State private var previewExtra: NotchMusicExtra?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.notchSettingsPreview) private var preview
     @Environment(\.notchBand) private var band
@@ -26,7 +26,8 @@ struct NotchMusicView: View {
     private var showsLyrics: Bool { lyricsEnabled && AppFeature.notchLyrics.isAvailable }
     private var showsQueue: Bool { queueEnabled && AppFeature.notchQueue.isAvailable }
     private var showsVolume: Bool { showVolume && AppFeature.mixer.isAvailable }
-    private var openExtra: MusicExtra? {
+    private var extra: NotchMusicExtra? { preview ? previewExtra : notch.activeMusicExtra() }
+    private var openExtra: NotchMusicExtra? {
         guard service.playback != nil else { return nil }
         switch extra {
         case .lyrics: return showsLyrics ? .lyrics : nil
@@ -89,6 +90,7 @@ struct NotchMusicView: View {
         .onAppear {
             // A preview in Settings leaves the island's size and extras alone.
             guard !preview else { return }
+            notch.reconcileMusicExtra()
             syncExtras()
             service.refreshAutomation()
             shuffle.refresh(for: service.playback)
@@ -108,8 +110,10 @@ struct NotchMusicView: View {
         .onChange(of: queueEnabled) { syncExtras() }
         .onDisappear {
             guard !preview else { return }
-            NotchService.shared.setMusicDetailsVisible(false)
-            NotchService.shared.setPageLayer(.music, close: nil)
+            if !notch.isShowingMusicPage {
+                notch.setMusicDetailsVisible(false)
+            }
+            notch.setPageLayer(.music, close: nil)
             NotchLyricsService.shared.hide()
             service.setQueueVisible(false)
             shuffle.stop()
@@ -118,11 +122,13 @@ struct NotchMusicView: View {
 
     private func syncExtras() {
         guard !preview else { return }
-        NotchService.shared.setMusicDetailsVisible(openExtra != nil)
+        notch.setMusicDetailsVisible(openExtra != nil)
         // Escape closes lyrics or the queue before the island.
-        NotchService.shared.setPageLayer(.music, close: openExtra == nil ? nil : { extra = nil })
-        NotchLyricsService.shared.update(playback: service.playback, visible: extra == .lyrics)
-        service.setQueueVisible(extra == .queue)
+        notch.setPageLayer(.music, close: openExtra == nil ? nil : {
+            NotchService.shared.setMusicExtra(nil)
+        })
+        NotchLyricsService.shared.update(playback: service.playback, visible: openExtra == .lyrics)
+        service.setQueueVisible(openExtra == .queue)
     }
 
     /// The cover and what goes beside it. Beside a camera the cover reaches
@@ -228,9 +234,11 @@ struct NotchMusicView: View {
         if band.pageSectionsButton { NotchSectionsButton(action: NotchService.shared.toggleSections) }
     }
 
-    private func extraButton(_ target: MusicExtra, title: String, symbol: String) -> some View {
-        NotchIconButton(symbol: symbol, title: title, selected: extra == target) {
-            extra = extra == target ? nil : target
+    private func extraButton(_ target: NotchMusicExtra, title: String, symbol: String) -> some View {
+        NotchIconButton(symbol: symbol, title: title, selected: openExtra == target) {
+            let next: NotchMusicExtra? = extra == target ? nil : target
+            if preview { previewExtra = next }
+            else { notch.setMusicExtra(next) }
         }
     }
 

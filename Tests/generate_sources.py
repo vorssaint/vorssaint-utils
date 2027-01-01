@@ -3162,6 +3162,17 @@ def main():
           + declaration(shuffle, "    func stop()")
           + declaration(shuffle, "    private func requestAccess(").replace("private func", "func", 1)
           + "}\n}\n")
+    write("NotchMusicExtraState.swift", "import Foundation\n\nextension NotchMusicExtraContract {\n"
+          + "final class Service: State {\n"
+          + declaration(notch, "    var isShowingMusicPage:")
+          + declaration(notch, "    func activeMusicExtra(")
+          + declaration(notch, "    func setMusicExtra(")
+          + declaration(notch, "    func reconcileMusicExtra(")
+          + declaration(notch, "    private func clearMusicExtra(").replace("private func", "func", 1)
+          + declaration(notch, "    private func applyMusicExtraMemory(").replace("private func", "func", 1)
+              .replace("NotchMusicService.shared.playback != nil", "hasPlayback")
+          + declaration(notch, "    func setMusicDetailsVisible(")
+          + "}\n}\n")
 
     brightness_row = "Sources/Vorssaint/UI/MenuPanel/BrightnessSection.swift"
     write("SoftwareDimmingRow.swift", "import CoreGraphics\nimport Foundation\n\n"
