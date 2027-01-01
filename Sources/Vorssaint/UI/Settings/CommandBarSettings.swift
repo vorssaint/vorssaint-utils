@@ -256,6 +256,10 @@ struct CommandBarSettings: View {
                     .foregroundStyle(.secondary)
             }
 
+            if binding(for: .passwords).wrappedValue {
+                CommandBarPasswordSettings()
+            }
+
             Section {
                 Text(text.filesCaption)
                     .font(.caption)
@@ -577,6 +581,7 @@ struct CommandBarSettings: View {
         case .links: return text.linksTitle
         case .files: return text.sourceFiles
         case .killProcess: return FeatureStrings.killProcess(l10n.language).pageTitle
+        case .passwords: return FeatureStrings.commandBarPasswords(l10n.language).sourceTitle
         }
     }
 
