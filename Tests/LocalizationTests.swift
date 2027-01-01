@@ -349,7 +349,53 @@ enum LocalizationTests {
         }
     }
 
+    static func networkFallbackChecks(_ suite: TestSuite) {
+        let english = NetworkStrings(.enUS)
+        let fixture: [String: Any] = [
+            "networkSection": "Réseau de test", "networkApps": " \n", "networkUpload": 42,
+            "networkDownload": "", "networkLocalIP": "networkLocalIP"
+        ]
+        let data = try? PropertyListSerialization.data(fromPropertyList: fixture, format: .binary, options: 0)
+        let partial = NetworkStrings(tableData: data)
+        suite.expect(partial[.networkSection] == "Réseau de test", "a bad sibling does not discard valid labels")
+        for key in [NetworkStrings.Key.networkApps, .networkUpload, .networkDownload, .networkLocalIP, .speedTestRun] {
+            suite.expect(partial.translation(key) == nil && partial[key] == english[key],
+                         "a missing or invalid \(key.rawValue) stays detectable and falls back to English")
+        }
+        for table in [NetworkStrings(tableData: nil), NetworkStrings(tableData: Data([0xff]))] {
+            suite.expect(table.translation(.networkSection) == nil && table[.networkSection] == "Network",
+                         "missing or unreadable tables fall back to English")
+        }
+    }
+
+    static func networkCatalogChecks(_ suite: TestSuite) {
+        let source = URL(fileURLWithPath: "Resources/Network.xcstrings")
+        guard let data = try? Data(contentsOf: source),
+              let catalog = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entries = catalog["strings"] as? [String: [String: Any]] else {
+            suite.expect(false, "Network string catalog is readable")
+            return
+        }
+        let keys = NetworkStrings.Key.allCases
+        suite.expect(Set(entries.keys) == Set(keys.map(\.rawValue)), "Network keys match the catalog")
+        for language in AppLanguage.allCases {
+            let code = language == .enUS ? "en" : language.rawValue
+            let table = NetworkStrings(language)
+            let visible = fields(Strings.localized(language))
+            for key in keys {
+                let translations = entries[key.rawValue]?["localizations"] as? [String: Any]
+                let translation = translations?[code] as? [String: Any]
+                let expected = (translation?["stringUnit"] as? [String: String])?["value"]
+                suite.expect(expected?.isEmpty == false && table.translation(key) == expected
+                             && visible[key.rawValue] == expected,
+                             "Network \(key.rawValue) uses the selected \(code) translation without fallback")
+            }
+        }
+    }
+
     static func run(_ suite: TestSuite) {
+        networkCatalogChecks(suite)
+        networkFallbackChecks(suite)
         recorderQualityChecks(suite)
         formattingChecks(suite)
         systemLanguageChecks(suite)

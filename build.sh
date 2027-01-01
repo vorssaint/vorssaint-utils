@@ -272,7 +272,13 @@ xcrun clang -O3 -std=c99 -target "$TARGET" -isysroot "$SDK" \
 xcrun clang -O3 -std=c99 -target "$TARGET" -isysroot "$SDK" \
     -c Sources/RecorderGIFCodec/vendor/cgif/cgif_raw.c -o "$GIF_CODEC_OBJECTS[2]"
 
+compile_network_strings() {
+    swift -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" Tools/CompileNetworkStrings.swift
+}
+
 if (( TEST )); then
+    python3 Tests/check_network_catalog.py
+    compile_network_strings
     python3 Tests/generate_sources.py
     TEST_OBJECT_DIR="build/objects/tests"
     mkdir -p "$TEST_OBJECT_DIR"
@@ -453,6 +459,7 @@ if (( TEST )); then
         Sources/Vorssaint/Core/SymbolicHotKeys.swift
         Sources/Vorssaint/Services/SystemShortcutTakeoverSupport.swift
         Sources/Vorssaint/Core/Localization.swift
+        Sources/Vorssaint/Core/NetworkStrings.swift
         Sources/Vorssaint/Core/Localizations/Strings+*.swift
         Sources/Vorssaint/Core/FeatureStrings.swift
         Sources/Vorssaint/Core/KillProcessStrings.swift
@@ -671,6 +678,7 @@ if (( ! DEV )); then
     # changed since, and a fresh checkout has none.
     find build -mindepth 1 -maxdepth 1 ! -name objects -exec rm -rf {} + 2>/dev/null || true
 fi
+compile_network_strings
 APP_OBJECT_DIR="build/objects/$EXECUTABLE"
 mkdir -p build "$APP_OBJECT_DIR"
 APP_OUTPUT_FILE_MAP="$APP_OBJECT_DIR/output-file-map.json"
@@ -761,6 +769,7 @@ cp "build/$FAN_HELPER_ID" "$STAGE/Contents/Library/LaunchServices/$FAN_HELPER_ID
 mkdir -p "$STAGE/Contents/Frameworks"
 cp "build/$NOW_PLAYING_ADAPTER" "$STAGE/Contents/Frameworks/$NOW_PLAYING_ADAPTER"
 cp Resources/now-playing.pl "$STAGE/Contents/Resources/now-playing.pl"
+cp -R build/Network "$STAGE/Contents/Resources/"
 cp Resources/agent-prices.json "$STAGE/Contents/Resources/agent-prices.json"
 cp Resources/com.vorssaint.utils.fan-control.plist \
     "$STAGE/Contents/Library/LaunchDaemons/$FAN_HELPER_ID.plist"
@@ -993,6 +1002,7 @@ if (( !DEV || !INSTALL )); then
     BUILD_STAGE="$STAGE_DIRECTORY/$APP_NAME.app"
     rm -rf "$BUILD_STAGE"
     ditto --noextattr --noqtn "$STAGE" "$BUILD_STAGE"
+    diff -qr build/Network "$BUILD_STAGE/Contents/Resources/Network"
     xattr -c -r "$BUILD_STAGE" 2>/dev/null || true
     if ! codesign --verify --deep --strict "$BUILD_STAGE" >/dev/null 2>&1; then
         if xattr -lr "$BUILD_STAGE" 2>/dev/null | grep -Eq 'com\.apple\.(FinderInfo|ResourceFork|provenance|fileprovider)'; then
