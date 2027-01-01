@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AppKit
+import AVFoundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PanelRecentCapturesView: View {
     var onClose: () -> Void
@@ -23,6 +26,7 @@ struct RecentCapturesView: View {
     @Environment(\.notchPresentation) private var inNotch
     @Environment(\.notchSettingsPreview) private var settingsPreview
     @State private var confirmingClear = false
+    @State private var selection = RecentCaptureSelection()
 
     var onClose: (() -> Void)?
     /// Inside the island the list becomes a rail of cards that fill this
@@ -34,6 +38,7 @@ struct RecentCapturesView: View {
     }
 
     private var visibleEntries: [RecentCaptureEntry] { Self.visible(history.entries) }
+    private var allowsSelection: Bool { notchSize != nil && !settingsPreview }
 
     static func visible(_ entries: [RecentCaptureEntry]) -> [RecentCaptureEntry] {
         entries.filter { entry in
@@ -52,6 +57,7 @@ struct RecentCapturesView: View {
         .onChange(of: visibleEntries.contains { $0.kind == .screenshot }, initial: true) { _, hasImages in
             if hasImages && !settingsPreview { history.prepareForCopy() }
         }
+        .onChange(of: visibleEntries.map(\.id)) { _, ids in selection.retain(ids) }
         .confirmationDialog(text.clear,
                             isPresented: $confirmingClear,
                             titleVisibility: .visible) {
@@ -158,7 +164,7 @@ struct RecentCapturesView: View {
                 HStack(spacing: 6) {
                     let title = entry.kind == .screenshot ? text.restore : text.open
                     Button {
-                        history.open(entry)
+                        open(entry)
                     } label: {
                         if islandScreenshot {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -204,11 +210,13 @@ struct RecentCapturesView: View {
 
     @ViewBuilder
     private func preview(_ entry: RecentCaptureEntry, width: CGFloat) -> some View {
-        ZStack {
+        let thumbnail = history.thumbnail(for: entry)
+        let selected = allowsSelection && selection.ids.contains(entry.id)
+        let preview = ZStack {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(Color.black.opacity(0.13))
-            if let image = history.thumbnail(for: entry) {
-                Image(nsImage: image)
+            if let thumbnail {
+                Image(nsImage: thumbnail)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
@@ -220,10 +228,118 @@ struct RecentCapturesView: View {
             }
         }
         .frame(width: width, height: 68)
-        .overlay(
+        .overlay {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
-        )
+                .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.1),
+                              lineWidth: selected ? 2 : 1)
+        }
+        .overlay {
+            CaptureFileDragSource(
+                onClick: allowsSelection ? { click(entry, modifiers: $0) } : nil,
+                payloads: { dragPayloads(from: entry) }
+            )
+            .accessibilityHidden(true)
+        }
+        if allowsSelection {
+            preview
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(entry.kind == .screenshot ? text.restore : text.open)
+                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAction { open(entry) }
+        } else {
+            preview
+        }
+    }
+
+    private func open(_ entry: RecentCaptureEntry) {
+        selection = RecentCaptureSelection()
+        history.open(entry)
+    }
+
+    private func click(_ entry: RecentCaptureEntry, modifiers: NSEvent.ModifierFlags) {
+        if modifiers.contains(.shift) {
+            selection.extend(to: entry.id, in: visibleEntries.map(\.id))
+        } else if modifiers.contains(.command) {
+            selection.toggle(entry.id)
+        } else {
+            open(entry)
+        }
+    }
+
+    private func dragPayloads(from entry: RecentCaptureEntry) -> [CaptureFileDragSource.Payload] {
+        let entries = allowsSelection ? selection.entriesToDrag(from: entry.id, in: visibleEntries) : [entry]
+        var usedScreenshotNames: Set<String> = []
+        let payloads = RecentCaptureDrag.payloads(for: entries) { capture -> CaptureFileDragSource.Payload? in
+            guard let writer = history.dragWriter(for: capture, usedScreenshotNames: &usedScreenshotNames) else {
+                return nil
+            }
+            return CaptureFileDragSource.Payload(writer: writer, thumbnail: history.thumbnail(for: capture))
+        }
+        if payloads.isEmpty {
+            history.reload()
+            QuickToolHUD.show(icon: "exclamationmark.triangle", message: text.dragFailed)
+        }
+        return payloads
+    }
+}
+
+/// Thumbnail clicks and native file drags use the same mouse surface.
+private struct CaptureFileDragSource: NSViewRepresentable {
+    struct Payload {
+        let writer: NSPasteboardWriting
+        let thumbnail: NSImage?
+    }
+
+    let onClick: ((NSEvent.ModifierFlags) -> Void)?
+    let payloads: () -> [Payload]
+
+    func makeNSView(context: Context) -> DragView { DragView() }
+
+    func updateNSView(_ view: DragView, context: Context) {
+        view.onClick = onClick
+        view.payloads = payloads
+    }
+
+    final class DragView: NSView, NSDraggingSource {
+        var onClick: ((NSEvent.ModifierFlags) -> Void)?
+        var payloads: (() -> [Payload])?
+        private var press: (location: NSPoint, modifiers: NSEvent.ModifierFlags)?
+
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) {
+            press = (event.locationInWindow, event.modifierFlags)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard let press else { return }
+            self.press = nil
+            guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+            onClick?(press.modifiers)
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let start = press?.location else { return }
+            let point = event.locationInWindow
+            guard hypot(point.x - start.x, point.y - start.y) >= 4 else { return }
+            press = nil
+            guard let payloads = payloads?(), !payloads.isEmpty else { return }
+            let items = payloads.enumerated().map { index, payload in
+                let item = NSDraggingItem(pasteboardWriter: payload.writer)
+                let image = payload.thumbnail ?? (payload.writer as? URL).map { NSWorkspace.shared.icon(forFile: $0.path) }
+                    ?? NSWorkspace.shared.icon(for: .png)
+                let rect = AVMakeRect(aspectRatio: image.size, insideRect: bounds)
+                let offset = CGFloat(min(index, 3)) * 3
+                item.setDraggingFrame(rect.offsetBy(dx: offset, dy: -offset), contents: image)
+                return item
+            }
+            beginDraggingSession(with: items, event: event, source: self)
+        }
+
+        func draggingSession(_ session: NSDraggingSession,
+                             sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+            .copy
+        }
     }
 }
 

@@ -12,6 +12,7 @@ struct RecentCaptureStrings {
     let open: String
     let remove: String
     let clear: String
+    let dragFailed: String
 }
 
 extension FeatureStrings {
@@ -48,7 +49,8 @@ extension RecentCaptureStrings {
         restore: "Restore",
         open: "Open",
         remove: "Remove from history",
-        clear: "Clear history"
+        clear: "Clear history",
+        dragFailed: "A file is unavailable. Drag canceled."
     )
 
     static let nl = RecentCaptureStrings(
@@ -59,7 +61,8 @@ extension RecentCaptureStrings {
         restore: "Herstel",
         open: "Open",
         remove: "Verwijder uit geschiedenis",
-        clear: "Wis geschiedenis"
+        clear: "Wis geschiedenis",
+        dragFailed: "Een bestand is niet beschikbaar. Slepen geannuleerd."
     )
 
     static let ptBR = RecentCaptureStrings(
@@ -70,7 +73,8 @@ extension RecentCaptureStrings {
         restore: "Restaurar",
         open: "Abrir",
         remove: "Remover do histórico",
-        clear: "Limpar histórico"
+        clear: "Limpar histórico",
+        dragFailed: "Um arquivo está indisponível. Arraste cancelado."
     )
 
     static let tr = RecentCaptureStrings(
@@ -81,7 +85,8 @@ extension RecentCaptureStrings {
         restore: "Geri getir",
         open: "Aç",
         remove: "Geçmişten kaldır",
-        clear: "Geçmişi temizle"
+        clear: "Geçmişi temizle",
+        dragFailed: "Bir dosya kullanılamıyor. Sürükleme iptal edildi."
     )
 
     static let ru = RecentCaptureStrings(
@@ -92,7 +97,8 @@ extension RecentCaptureStrings {
         restore: "Вернуть",
         open: "Открыть",
         remove: "Удалить из истории",
-        clear: "Очистить историю"
+        clear: "Очистить историю",
+        dragFailed: "Файл недоступен. Перетаскивание отменено."
     )
 
     static let es = RecentCaptureStrings(
@@ -103,7 +109,8 @@ extension RecentCaptureStrings {
         restore: "Restaurar",
         open: "Abrir",
         remove: "Quitar del historial",
-        clear: "Borrar historial"
+        clear: "Borrar historial",
+        dragFailed: "Hay un archivo no disponible. Se canceló el arrastre."
     )
 
     static let ca = RecentCaptureStrings(
@@ -114,7 +121,8 @@ extension RecentCaptureStrings {
         restore: "Restaura",
         open: "Obre",
         remove: "Elimina de l’historial",
-        clear: "Esborra l’historial"
+        clear: "Esborra l’historial",
+        dragFailed: "Un arxiu no està disponible. S’ha cancel·lat l’arrossegament."
     )
 
     static let sk = RecentCaptureStrings(
@@ -125,7 +133,8 @@ extension RecentCaptureStrings {
         restore: "Obnoviť",
         open: "Otvoriť",
         remove: "Odstrániť z histórie",
-        clear: "Vymazať históriu"
+        clear: "Vymazať históriu",
+        dragFailed: "Súbor nie je dostupný. Presúvanie bolo zrušené."
     )
 
     static let cs = RecentCaptureStrings(
@@ -136,7 +145,8 @@ extension RecentCaptureStrings {
         restore: "Obnovit",
         open: "Otevřít",
         remove: "Odstranit z historie",
-        clear: "Smazat historii"
+        clear: "Smazat historii",
+        dragFailed: "Soubor není dostupný. Přetažení bylo zrušeno."
     )
 
     static let de = RecentCaptureStrings(
@@ -147,7 +157,8 @@ extension RecentCaptureStrings {
         restore: "Wiederherstellen",
         open: "Öffnen",
         remove: "Aus Verlauf entfernen",
-        clear: "Verlauf löschen"
+        clear: "Verlauf löschen",
+        dragFailed: "Eine Datei ist nicht verfügbar. Ziehen abgebrochen."
     )
 
     static let fr = RecentCaptureStrings(
@@ -158,7 +169,8 @@ extension RecentCaptureStrings {
         restore: "Restaurer",
         open: "Ouvrir",
         remove: "Retirer de l’historique",
-        clear: "Effacer l’historique"
+        clear: "Effacer l’historique",
+        dragFailed: "Un fichier est indisponible. Glissement annulé."
     )
 
     static let it = RecentCaptureStrings(
@@ -169,7 +181,8 @@ extension RecentCaptureStrings {
         restore: "Ripristina",
         open: "Apri",
         remove: "Rimuovi dalla cronologia",
-        clear: "Cancella cronologia"
+        clear: "Cancella cronologia",
+        dragFailed: "Un file non è disponibile. Trascinamento annullato."
     )
 
     static let ja = RecentCaptureStrings(
@@ -180,7 +193,8 @@ extension RecentCaptureStrings {
         restore: "復元",
         open: "開く",
         remove: "履歴から削除",
-        clear: "履歴を消去"
+        clear: "履歴を消去",
+        dragFailed: "利用できないファイルがあるため、ドラッグを中止しました。"
     )
 
     static let ko = RecentCaptureStrings(
@@ -191,7 +205,8 @@ extension RecentCaptureStrings {
         restore: "복원",
         open: "열기",
         remove: "기록에서 제거",
-        clear: "기록 지우기"
+        clear: "기록 지우기",
+        dragFailed: "사용할 수 없는 파일이 있어 드래그를 취소했습니다."
     )
 
     static let zhHans = RecentCaptureStrings(
@@ -202,7 +217,8 @@ extension RecentCaptureStrings {
         restore: "恢复",
         open: "打开",
         remove: "从历史记录中移除",
-        clear: "清除历史记录"
+        clear: "清除历史记录",
+        dragFailed: "部分文件不可用，已取消拖拽"
     )
 
     static let zhTW = RecentCaptureStrings(
@@ -213,7 +229,8 @@ extension RecentCaptureStrings {
         restore: "回復",
         open: "開啟",
         remove: "從記錄中移除",
-        clear: "清除記錄"
+        clear: "清除記錄",
+        dragFailed: "有檔案無法使用，已取消拖移"
     )
 
     static let zhHK = RecentCaptureStrings(
@@ -224,7 +241,8 @@ extension RecentCaptureStrings {
         restore: "還原",
         open: "開啟",
         remove: "從記錄移除",
-        clear: "清除記錄"
+        clear: "清除記錄",
+        dragFailed: "有檔案無法使用，已取消拖移"
     )
     static let uk = RecentCaptureStrings(
         title: "Недавні знімки",
@@ -234,6 +252,7 @@ extension RecentCaptureStrings {
         restore: "Відновити",
         open: "Відкрити",
         remove: "Видалити з історії",
-        clear: "Очистити історію"
+        clear: "Очистити історію",
+        dragFailed: "Файл недоступний. Перетягування скасовано."
     )
 }
