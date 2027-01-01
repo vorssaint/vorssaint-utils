@@ -10,6 +10,9 @@ struct SwitcherSettings: View {
     @ObservedObject private var features = FeatureRuntime.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var secureInput = SecureInputMonitor.shared
+    @ObservedObject private var trackpad = MiddleClickService.shared
+    /// What macOS does with a sideways swipe, by finger count.
+    @State private var swipeSystemUse: [Int: SwitcherSwipeSystemUse] = [:]
     @State private var switcherCoversSecureInput = AppSwitcher.shared.coversSecureInput
     @AppStorage(DefaultsKey.switcherEnabled) private var switcherEnabled = true
     @AppStorage(DefaultsKey.switcherShortcut) private var switcherShortcutStorage = GlobalShortcut.switcherDefault.storageValue
@@ -30,6 +33,7 @@ struct SwitcherSettings: View {
     @AppStorage(DefaultsKey.switcherAppearanceDelay) private var switcherAppearanceDelay = SwitcherSupport.defaultAppearanceDelayMilliseconds
     @AppStorage(DefaultsKey.switcherInstantSelection) private var switcherInstantSelection = false
     @AppStorage(DefaultsKey.switcherIgnoreHoverSelection) private var switcherIgnoreHoverSelection = false
+    @AppStorage(DefaultsKey.switcherSwipeFingers) private var switcherSwipeFingers = 0
     @AppStorage(DefaultsKey.switcherMaxColumns) private var switcherMaxColumns = 0
     private var pages: SettingsPageStrings { FeatureStrings.settingsPages(l10n.language) }
     private var switcherEngaged: Bool { switcherEnabled && AppFeature.switcher.isAvailable }
@@ -93,6 +97,11 @@ struct SwitcherSettings: View {
         .toggleStyle(.switch)
         .observesSecureInput(isActive: switcherReplacesSystemShortcuts)
         .onReceive(AppSwitcher.shared.$coversSecureInput) { switcherCoversSecureInput = $0 }
+        .onAppear(perform: refreshSwipeSystemUse)
+        // Coming back from System Settings frees or takes the fingers.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshSwipeSystemUse()
+        }
     }
 
     // MARK: - App switcher
@@ -194,6 +203,7 @@ struct SwitcherSettings: View {
                     SecureInputRow(blocking: .switcher)
                         .padding(.leading, settingsRowTextInset)
                 }
+                swipeRows
                 Text(String(format: l10n.s.switcherUsageHintFormat,
                             (GlobalShortcut(storageValue: switcherShortcutStorage) ?? .switcherDefault).displayString))
                     .font(.caption)
@@ -202,6 +212,64 @@ struct SwitcherSettings: View {
             }
             .disabled(!switcherEnabled)
         }
+    }
+
+    /// The trackpad swipe. A finger count macOS already uses cannot be chosen,
+    /// and the note under it says which macOS setting to turn off.
+    @ViewBuilder
+    private var swipeRows: some View {
+        let strings = FeatureStrings.switcherSwipe(l10n.language)
+        let selected = Defaults.sanitizedSwitcherSwipeFingers(switcherSwipeFingers)
+        chipRow(symbol: "hand.draw", title: strings.title, caption: strings.caption,
+                selection: Binding(
+                    get: { String(selected) },
+                    set: {
+                        switcherSwipeFingers = Int($0) ?? 0
+                        refreshSwipeSystemUse()
+                        AppSwitcher.shared.syncWithPreferences()
+                    }),
+                choices: [("0", l10n.s.middleClickTapOff),
+                          ("3", l10n.s.middleClickTapThreeFingers),
+                          ("4", l10n.s.middleClickTapFourFingers)],
+                unavailable: Set(swipeSystemUse.keys.map(String.init)))
+        if !swipeSystemUse.isEmpty || (selected != 0 && trackpad.touchDeviceMissing) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach([3, 4], id: \.self) { fingers in
+                    if let use = swipeSystemUse[fingers] {
+                        // Orange only when the swipe the user chose is held back.
+                        Label(strings.note(for: use, fingers: fingers), systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(selected == fingers ? Color.orange : .secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if !swipeSystemUse.isEmpty {
+                    Button(l10n.s.permissionOpenSettings) { openSwipeSystemSettings(selected: selected) }
+                        .controlSize(.small)
+                }
+                if selected != 0, trackpad.touchDeviceMissing {
+                    Text(l10n.s.middleClickNoTrackpad)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.leading, settingsRowTextInset)
+        }
+    }
+
+    private func refreshSwipeSystemUse() {
+        var use: [Int: SwitcherSwipeSystemUse] = [:]
+        for fingers in [3, 4] { use[fingers] = SwitcherSwipeSystemUse.current(fingers: fingers) }
+        if swipeSystemUse != use { swipeSystemUse = use }
+    }
+
+    /// Three-finger drag lives under Accessibility, the other gestures under Trackpad.
+    private func openSwipeSystemSettings(selected: Int) {
+        let use = swipeSystemUse[selected] ?? swipeSystemUse[3] ?? swipeSystemUse[4]
+        let pane = use == .threeFingerDrag ? "com.apple.Accessibility-Settings.extension"
+                                           : "com.apple.Trackpad-Settings.extension"
+        if let url = URL(string: "x-apple.systempreferences:\(pane)") { NSWorkspace.shared.open(url) }
     }
 
     private var switcherOptionsCard: some View {
@@ -326,7 +394,7 @@ struct SwitcherSettings: View {
     /// An icon, a title and one chip per choice, so the options read at a
     /// glance instead of hiding in a menu.
     private func chipRow(symbol: String, title: String, caption: String?, selection: Binding<String>,
-                         choices: [(String, String)]) -> some View {
+                         choices: [(String, String)], unavailable: Set<String> = []) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SettingsRow(symbol: symbol, title: title, caption: caption) { EmptyView() }
             // The three screen choices outgrow the card at the default window
@@ -352,6 +420,8 @@ struct SwitcherSettings: View {
                             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .disabled(unavailable.contains(value))
+                    .opacity(unavailable.contains(value) ? 0.45 : 1)
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }

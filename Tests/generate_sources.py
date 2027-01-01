@@ -754,7 +754,8 @@ def main():
         .replace("private ", "", 1) for prefix in [
             "    private func startMultitouch(", "    private func stopMultitouch(",
             "    private func restartMultitouch(", "    private func installHotplugObserver(",
-            "    private func removeObservers(", "    private func stop("])
+            "    private func removeObservers(", "    private func stop(",
+            "    private func trackSwipeLocked(", "    private func cancelSwipe("])
     for function in ["IONotificationPortCreate", "IONotificationPortSetDispatchQueue",
                      "IOServiceAddMatchingNotification", "IOServiceMatching", "IOIteratorNext",
                      "IOObjectRelease", "IONotificationPortDestroy"]:
@@ -2673,6 +2674,10 @@ def main():
                                    "    private func refreshSessionPreviews(", "    private func enqueuePreviewUpdate(",
                                    "    private func cancelSessionPreviews(", "    func syncWithPreferences(",
                                    "    private static var allWindowsShortcut:",
+                                   "    func handleTrackpadSwipe(", "    private var swipeOwnsSession:",
+                                   "    private func beginSwipe(", "    private func moveSwipe(",
+                                   "    private func moveSwipeRows(", "    private func stepSwipe(",
+                                   "    private func endSwipe(",
                                    "    private func dismissForClickOutsidePanel(", "    private var iconRowItemCount:",
                                    "    private func iconRowIndex(", "    private func selectionIndex(forIconRowIndex",
                                    "    private func revealSelectedIconInVisibleRow(", "    private func beginIconRowEdgeHoverIfNeeded(",

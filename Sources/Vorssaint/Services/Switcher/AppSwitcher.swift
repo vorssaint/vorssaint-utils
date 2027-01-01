@@ -172,6 +172,8 @@ final class AppSwitcher: ObservableObject {
     private var routePendingStarts: [SwitcherPendingSessionStart] = []
     private var routePendingSessionStart: SwitcherPendingSessionStart? { routePendingStarts.first }
     private var sessionStartGeneration: UInt64 = 0
+    /// The start or session the current trackpad swipe opened. Main thread only.
+    private var swipeGeneration: UInt64?
     private var secureInputReplays = SwitcherSecureInputReplayState()
 
     private let windowInventory = SwitcherWindowInventory()
@@ -272,6 +274,8 @@ final class AppSwitcher: ObservableObject {
 
     /// Applies the persisted preference; safe to call repeatedly.
     func syncWithPreferences() {
+        // The trackpad swipe is recognized by the middle click's contact reader.
+        defer { MiddleClickService.shared.syncWithPreferences() }
         secureInputRegistrationFailed = false
         let shortcut = GlobalShortcut.saved(for: DefaultsKey.switcherShortcut,
                                             fallback: .switcherDefault)
@@ -1093,6 +1097,9 @@ final class AppSwitcher: ObservableObject {
         switch type {
         case .scrollWheel:
             guard sessionActive else { return Unmanaged.passUnretained(event) }
+            // Fingers moving for the swipe can reach macOS as a scroll too,
+            // which would move the selection a second time.
+            if swipeOwnsSession { return nil }
             // A remote screen's scroll comes already turned the controlling
             // computer's way, so Scroll Direction is for local wheels only.
             let direction = ScrollDirectionPreferences(defaults: .standard)
@@ -1299,9 +1306,12 @@ final class AppSwitcher: ObservableObject {
             discardPendingSessionStart(generation: generation, reason: "frontmost_app_hidden")
             return
         }
-        guard guardSecureInputActions(for: requested.shortcut) else {
-            discardPendingSessionStart(generation: generation, reason: "secure_input_guard_unavailable")
-            return
+        // No modifier is held during a swipe, so there is no chord to guard.
+        if !requested.isTrackpadSwipe {
+            guard guardSecureInputActions(for: requested.shortcut) else {
+                discardPendingSessionStart(generation: generation, reason: "secure_input_guard_unavailable")
+                return
+            }
         }
         if requested.scope == .frontmostApp {
             if requested.isSecureInputReplay,
@@ -1578,8 +1588,11 @@ final class AppSwitcher: ObservableObject {
                                               hasForegroundItem: listedSource != nil,
                                               frontmostPID: SwitcherSupport.appPID(forFrontmost: reportedFrontPID,
                                                                                    items: list))
-        sessionShortcut = pending.shortcut
-        shiftBackNavigationHeld = pending.reversed && pending.shortcut.shiftIsNavigationModifier
+        // Without a shortcut, modifier keys neither commit nor step back: only
+        // lifting the fingers ends a swipe.
+        sessionShortcut = pending.isTrackpadSwipe ? nil : pending.shortcut
+        shiftBackNavigationHeld = !pending.isTrackpadSwipe
+            && pending.reversed && pending.shortcut.shiftIsNavigationModifier
         if pending.additionalNavigation != 0 {
             let delta = pending.additionalNavigation < 0 ? -1 : 1
             for _ in 0..<abs(pending.additionalNavigation) {
@@ -1617,6 +1630,98 @@ final class AppSwitcher: ObservableObject {
             secureInputReplays.invalidate()
         }
         releaseSecureInputActionsIfIdle()
+    }
+
+    // MARK: - Trackpad swipe
+
+    /// Opens, moves and commits the switcher for a sideways trackpad swipe.
+    /// The fingers stand in for the held shortcut. Main thread only.
+    func handleTrackpadSwipe(_ event: SwitcherSwipeEvent) {
+        switch event {
+        case .began(let fingers, let reversed): beginSwipe(fingers: fingers, reversed: reversed)
+        case .moved(let steps): moveSwipe(by: steps)
+        case .movedRows(let steps): moveSwipeRows(by: steps)
+        case .ended: endSwipe(commit: true)
+        case .cancelled: endSwipe(commit: false)
+        }
+    }
+
+    /// False once another start replaced the one this swipe opened.
+    private var swipeOwnsSession: Bool {
+        guard let swipeGeneration else { return false }
+        return routeLock.withLock { sessionStartGeneration == swipeGeneration }
+    }
+
+    private func beginSwipe(fingers: Int, reversed: Bool) {
+        swipeGeneration = nil
+        // macOS acts on the same fingers and cannot be stopped from here.
+        guard SwitcherSwipeSystemUse.current(fingers: fingers) == nil else { return }
+        // A switcher the keyboard opened keeps following the keyboard.
+        guard let generation = routeLock.withLock({ () -> UInt64? in
+            guard routeCanStartSession, !routeCapturing, !routeYieldsToExclusiveFullscreen, !routeTapRecoveryPending,
+                  !routeSessionActive, routePendingStarts.isEmpty, !secureInputReplays.hasPending else { return nil }
+            sessionStartGeneration &+= 1
+            routePendingStarts = [SwitcherPendingSessionStart(
+                generation: sessionStartGeneration, shortcut: routeShortcut, scope: .allApps,
+                reversed: reversed, isTrackpadSwipe: true)]
+            return sessionStartGeneration
+        }) else { return }
+        swipeGeneration = generation
+        beginPendingSession(generation: generation)
+        if sessionActive || isPendingStart(generation) { SwitcherSwipeHaptics.tick() }
+    }
+
+    private func moveSwipe(by steps: Int) {
+        guard steps != 0, swipeOwnsSession else { return }
+        guard sessionActive else {
+            routeLock.withLock {
+                guard routePendingStarts.first?.generation == swipeGeneration else { return }
+                let next = routePendingStarts[0].additionalNavigation + steps
+                routePendingStarts[0].additionalNavigation = max(-64, min(64, next))
+            }
+            return
+        }
+        stepSwipe(times: steps) {
+            // Past the last window comes the first one again, as with the shortcut.
+            advanceSelection(by: steps < 0 ? -1 : 1)
+        }
+    }
+
+    /// Up and down do what the arrow keys do in every layout. The rows are not
+    /// known before the switcher opens.
+    private func moveSwipeRows(by steps: Int) {
+        guard steps != 0, swipeOwnsSession, sessionActive else { return }
+        stepSwipe(times: steps) {
+            moveSelection(by: steps < 0 ? -grid.columns : grid.columns)
+        }
+    }
+
+    /// Ticks once when the selection really moved, so an edge stays silent.
+    private func stepSwipe(times: Int, _ step: () -> Void) {
+        // Moving the row must not select the card under a stationary pointer.
+        hoverAnchor = NSEvent.mouseLocation
+        hoveredWindowIndex = nil
+        let previous = selectedIndex
+        for _ in 0..<min(abs(times), 64) { step() }
+        if selectedIndex != previous { SwitcherSwipeHaptics.tick() }
+    }
+
+    private func endSwipe(commit: Bool) {
+        defer { swipeGeneration = nil }
+        guard let generation = swipeGeneration, swipeOwnsSession else { return }
+        if sessionActive {
+            // A pinned search stays open, as it does when the shortcut is released.
+            guard !isSearchPinned else { return }
+            if commit { commitSession() } else { cancelSession() }
+        } else if commit {
+            // A quick flick still commits once the windows are known, without a panel.
+            routeLock.withLock {
+                guard routePendingStarts.first?.generation == generation else { return }
+                routePendingStarts[0].commitWhenReady = true
+            }
+        } else {
+            discardPendingSessionStart(generation: generation, reason: "trackpad_swipe_cancelled")
+        }
     }
 
     private func handleShiftBackNavigation(flags: CGEventFlags) -> Bool {

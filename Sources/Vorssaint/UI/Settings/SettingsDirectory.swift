@@ -442,6 +442,7 @@ enum SettingsDirectory {
                                         (.switcher, [s.switcherEnable, s.switcherInstantSelection,
                                                      s.switcherIgnoreHoverSelection,
                                                      FeatureStrings.switcherShortcuts(language).allWindows,
+                                                     FeatureStrings.switcherSwipe(language).title,
                                                      s.switcherWindowlessApps,
                                                      s.switcherMaxColumns,
                                                      FeatureStrings.switcherAppRules(language).listTitle,

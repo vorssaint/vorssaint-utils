@@ -4739,6 +4739,16 @@ enum MiddleClickTrackpadContract {
         static func register(_ device: UnsafeMutableRawPointer, _ callback: String?) {}
         static func start(_ device: UnsafeMutableRawPointer) {}
         static func stop(_ device: UnsafeMutableRawPointer) {}
+        static var mouse: UnsafeMutableRawPointer?
+        static func isTrackpad(_ device: UnsafeMutableRawPointer) -> Bool { device != mouse }
+    }
+    enum EventSource {
+        static func secondsSinceLastEventType(_ state: CGEventSourceStateID, eventType: CGEventType) -> TimeInterval { 60 }
+    }
+    final class Switcher {
+        static let shared = Switcher()
+        var events: [SwitcherSwipeEvent] = []
+        func handleTrackpadSwipe(_ event: SwitcherSwipeEvent) { events.append(event) }
     }
     enum PointerTapRunLoop {
         static func remove(_ source: CFRunLoopSource, invalidating port: Int?) {}
@@ -4801,8 +4811,15 @@ enum MiddleClickTrackpadContract {
     class Fixture {
         typealias CFMachPort = Int
         typealias CGEvent = EventTap
+        typealias CGEventSource = EventSource
+        typealias AppSwitcher = Switcher
         typealias NSWorkspace = Workspace
         typealias MiddleClickService = Service
+        var switcherSwipeFingers = 0
+        var swipeTrackers: [UnsafeMutableRawPointer: SwitcherSwipeTracker] = [:]
+        var swipeDevice: UnsafeMutableRawPointer?
+        var nonTrackpads: Set<UnsafeMutableRawPointer> = []
+        var swipeEpoch: UInt = 0
         var deviceList: CFArray?
         var touchDeviceMissing = false
         var isRunning = false
@@ -4870,6 +4887,7 @@ enum MiddleClickTrackpadContract {
             unavailable.stop()
         }
         IO.reset()
+        checkSwipeDevices(suite)
 
         let panel = Panel()
         panel.middleClick.touchDeviceMissing = true
@@ -4886,6 +4904,50 @@ enum MiddleClickTrackpadContract {
         panel.middleClickEnabled = false
         suite.expect(panel.middleClickCaption == Strings.enUS.middleClickEnableCaption,
                      "a disabled middle click does not show a missing-trackpad warning")
+    }
+
+    /// Two trackpads and a Magic Mouse sending frames at the same time.
+    private static func checkSwipeDevices(_ suite: TestSuite) {
+        let surfaces = [NSObject(), NSObject(), NSObject()]
+        let devices = surfaces.map { Unmanaged.passUnretained($0).toOpaque() }
+        let (first, second, mouse) = (devices[0], devices[1], devices[2])
+        Multitouch.devices = surfaces as CFArray
+        Multitouch.mouse = mouse
+        Switcher.shared.events = []
+        defer {
+            Multitouch.devices = nil
+            Multitouch.mouse = nil
+            Switcher.shared.events = []
+        }
+        let service = Service()
+        service.switcherSwipeFingers = 3
+        service.startMultitouch()
+        var clock: TimeInterval = 0
+        func frame(_ device: UnsafeMutableRawPointer, _ count: Int, _ x: Float) -> SwitcherSwipeEvent? {
+            clock += 0.01
+            return service.trackSwipeLocked(device: device, count: count, center: count > 0 ? (x, 0.5) : nil, now: clock)
+        }
+        suite.expect(service.nonTrackpads == [mouse], "a Magic Mouse is told apart from the trackpads")
+        _ = frame(mouse, 3, 0.2)
+        suite.expect(frame(mouse, 3, 0.6) == nil, "fingers on a Magic Mouse never open the switcher")
+        _ = frame(first, 3, 0.2)
+        _ = frame(second, 3, 0.8)
+        suite.expect(frame(first, 3, 0.3) == .began(fingers: 3, reversed: false), "each trackpad measures its own fingers")
+        suite.expect(frame(second, 3, 0.4) == nil && frame(second, 0, 0) == nil,
+                     "a second trackpad neither moves nor ends the swipe in progress")
+        suite.expect(frame(mouse, 0, 0) == nil && frame(first, 3, 0.4) == .moved(1), "the first trackpad keeps the switcher")
+        suite.expect(frame(first, 0, 0) == .ended, "lifting from the first trackpad ends its swipe")
+        _ = frame(second, 3, 0.8)
+        suite.expect(frame(second, 3, 0.7) == .began(fingers: 3, reversed: true), "the second trackpad can then open it")
+
+        let epoch = service.swipeEpoch
+        service.stopMultitouch()
+        suite.expect(Switcher.shared.events == [.cancelled] && service.swipeEpoch != epoch
+                     && service.swipeDevice == nil && service.swipeTrackers.isEmpty,
+                     "releasing the devices closes the switcher and drops events already on their way")
+        service.switcherSwipeFingers = 0
+        _ = frame(first, 3, 0.2)
+        suite.expect(frame(first, 3, 0.6) == nil && service.swipeTrackers.isEmpty, "nothing is followed while the option is off")
     }
 
     class PanelFixture {
