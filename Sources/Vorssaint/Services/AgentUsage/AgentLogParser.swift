@@ -25,6 +25,9 @@ enum AgentLogEntry: Equatable {
     /// the agent stopped there and its turn is over.
     case turnSettled(Date)
     case turnEnded(Date?, completed: Bool, duration: TimeInterval?)
+    /// A subagent's own run is over: it handed its work back or wrote its
+    /// final reply. The turn it serves can go on.
+    case subagentEnded
     case reset(Date)
 }
 

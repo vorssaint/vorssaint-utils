@@ -24,8 +24,10 @@ struct ClaudeReader: AgentHarnessReader {
         }
         // A tool that ends the turn, like the structured output a scripted
         // session returns, gets no reply after its result: the session is done.
+        // A subagent hands its work back the same way, which ends only its run.
         if AgentLogParser.contains(line, #""toolEndsTurn":true"#), let json = AgentLogParser.object(line), json["type"] as? String == "user",
-           json["toolEndsTurn"] as? Bool == true, json["isSidechain"] as? Bool != true {
+           json["toolEndsTurn"] as? Bool == true {
+            if json["isSidechain"] as? Bool == true { return state.turnOpen ? [.turnActive(nil)] : [.subagentEnded] }
             let open = state.turnOpen
             state.turnOpen = false
             return open ? [.turnEnded(AgentLogParser.timestamp(json["timestamp"]) ?? now, completed: true, duration: nil)] : []
@@ -108,7 +110,10 @@ struct ClaudeReader: AgentHarnessReader {
                 tokens: billable.tokens, cost: priced.cost, savings: priced.savings), billable: billable))
         }
         // A subagent's own ending is not the end of the turn it serves.
-        guard json["isSidechain"] as? Bool != true else { return entries }
+        guard json["isSidechain"] as? Bool != true else {
+            let stop = message["stop_reason"] as? String
+            return ["end_turn", "stop_sequence", "max_tokens", "refusal"].contains(stop) ? entries + [.subagentEnded] : entries
+        }
         // A client can write bare local output with the assistant role. A
         // model reply can quote the same output and still start or end work.
         let stop = message["stop_reason"] as? String
