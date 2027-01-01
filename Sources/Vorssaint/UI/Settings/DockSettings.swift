@@ -25,6 +25,8 @@ struct DockSettings: View {
     @AppStorage(DefaultsKey.dockClickHide) private var dockClickHide = false
     @AppStorage(DefaultsKey.dockClickCycleWindows) private var dockClickCycleWindows = false
     @AppStorage(DefaultsKey.spacesOrderEnabled) private var spacesOrderEnabled = false
+    @AppStorage(DefaultsKey.spacesOrderShortcutEnabled) private var spacesOrderShortcutEnabled = false
+    @ObservedObject private var spacesOrderShortcut = SpacesOrderShortcut.shared
 
     private var pages: SettingsPageStrings { FeatureStrings.settingsPages(l10n.language) }
     private var dockPreviewEngaged: Bool { dockPreviewEnabled && AppFeature.dockPreview.isAvailable }
@@ -229,6 +231,24 @@ struct DockSettings: View {
                     .onChange(of: spacesOrderEnabled) { _, _ in
                         SpacesOrderHold.shared.syncWithPreferences()
                     }
+            }
+            SettingsRow(symbol: "keyboard", title: l10n.s.quickToolShortcutToggle,
+                        caption: SpacesOrderStrings.localized(l10n.language).shortcutCaption) {
+                Toggle(l10n.s.quickToolShortcutToggle, isOn: $spacesOrderShortcutEnabled)
+                    .labelsHidden()
+                    .onChange(of: spacesOrderShortcutEnabled) { _, _ in
+                        spacesOrderShortcut.syncWithPreferences()
+                    }
+            }
+            ShortcutPreferenceRow(role: .spacesOrder, isEnabled: spacesOrderShortcutEnabled) {
+                spacesOrderShortcut.syncWithPreferences()
+            }
+            .padding(.leading, settingsRowTextInset)
+            if spacesOrderShortcutEnabled, spacesOrderShortcut.shortcutRegistrationFailed {
+                Text(l10n.s.shortcutUnavailable)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .padding(.leading, settingsRowTextInset)
             }
         }
     }

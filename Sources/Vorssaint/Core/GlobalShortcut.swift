@@ -198,6 +198,10 @@ struct GlobalShortcut: Equatable, Hashable {
                                                 modifiers: [.control, .option, .command])
     static let micMuteDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_M),
                                                modifiers: [.control, .option, .command])
+    // R for rearranging, on the same free control-option-command layer. Off
+    // until the person turns the shortcut on, so an update takes no key.
+    static let spacesOrderDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_R),
+                                                   modifiers: [.control, .option, .command])
     // Fallback for Quit all apps (issue #855). The shortcut stays off until the
     // user turns it on and records a combination; nothing is stolen by default.
     static let quitAllDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_Q),
@@ -772,6 +776,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     case keyboardBrightnessIncrease
     case pointerNextDisplay
     case notch
+    case spacesOrder
 
     var id: String { storageKey }
 
@@ -813,6 +818,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessIncrease: return DefaultsKey.keyboardBrightnessIncreaseShortcut
         case .pointerNextDisplay: return DefaultsKey.pointerDisplayShortcut
         case .notch: return DefaultsKey.notchShortcut
+        case .spacesOrder: return DefaultsKey.spacesOrderShortcut
         }
     }
 
@@ -854,6 +860,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessIncrease: return .keyboardBrightnessIncreaseDefault
         case .pointerNextDisplay: return .pointerNextDisplayDefault
         case .notch: return .notchDefault
+        case .spacesOrder: return .spacesOrderDefault
         }
     }
 
@@ -944,6 +951,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
             return FeatureStrings.brightness(L10n.shared.language).keyboardBrightnessIncrease
         case .pointerNextDisplay: return PointerDisplayStrings.localized(L10n.shared.language).title
         case .notch: return FeatureStrings.notch(L10n.shared.language).title
+        case .spacesOrder: return strings.spacesOrderName
         }
     }
 
@@ -1010,6 +1018,8 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
             return [DefaultsKey.keyboardBrightnessShortcutsEnabled]
         case .pointerNextDisplay: return [DefaultsKey.pointerDisplayEnabled]
         case .notch: return [DefaultsKey.notchEnabled, DefaultsKey.notchShortcutEnabled]
+        // Not the feature's own switch: the key has to turn it back on.
+        case .spacesOrder: return [DefaultsKey.spacesOrderShortcutEnabled]
         }
     }
 
@@ -1044,6 +1054,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessDecrease, .keyboardBrightnessIncrease: return .brightness
         case .pointerNextDisplay: return .windowLayout
         case .notch: return .notch
+        case .spacesOrder: return .spacesOrder
         }
     }
 
