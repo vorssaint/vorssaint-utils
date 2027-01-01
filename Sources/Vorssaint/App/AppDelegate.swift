@@ -211,14 +211,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 var features: [AppFeature] = [
                     .scrollInverter, .scrollHorizontal, .scrollZoom, .scrollSpeed, .focusFollowsMouse, .smoothScroll, .linearScroll, .mouseNavigation, .switcher,
                     .dockPreview, .finderCutPaste, .finderRename, .autoQuit, .dockClick,
-                    .middleClick, .windowMaximizer, .keyboardDebounce, .windowLayout,
+                    .middleClick, .touchpadControl, .windowMaximizer, .keyboardDebounce, .windowLayout,
                     .textSnippets, .brightness, .radialMenu, .mouseButtonShortcuts,
                     .mouseClickDebounce, .superKey, .quitWindowProtection, .mixer, .musicBlock, .notch,
                 ]
                 // Cleaning Mode owns these taps until it releases the lock.
                 if AppFeature.cleaningMode.isAvailable && CleaningModeManager.shared.isActive {
                     features.removeAll { [.keyboardDebounce, .mouseClickDebounce, .middleClick,
-                                          .mouseNavigation, .mouseButtonShortcuts, .radialMenu].contains($0) }
+                                          .touchpadControl, .mouseNavigation, .mouseButtonShortcuts, .radialMenu].contains($0) }
                 }
                 FeatureRuntime.shared.sync(features)
             }
@@ -407,6 +407,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         AppSwitcher.shared.suspend()
         MouseButtonShortcutService.shared.suspend()
         MiddleClickService.shared.suspend()
+        if AppFeature.touchpadControl.isAvailable {
+            TouchpadControlService.shared.suspend()
+        }
         ScrollInverter.shared.suspend()
         SmoothScrollService.shared.suspend()
         if AppFeature.mouseAcceleration.isAvailable

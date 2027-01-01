@@ -280,10 +280,62 @@ final class QuickTogglesService: ObservableObject {
     /// The same immediate lock as the system's own shortcut. The symbol is
     /// resolved lazily and guarded; when it is unavailable the screen saver
     /// path stands in (with a password required, it locks too).
+    /// Launches the macOS Screen Saver without waking Quick Toggles if it is
+    /// installed as an on-demand action from another feature.
+    static func startScreenSaverDirect() {
+        let url = URL(fileURLWithPath: "/System/Library/CoreServices/ScreenSaverEngine.app")
+        NSWorkspace.shared.openApplication(at: url,
+                                           configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    /// Sets Light/Dark system appearance without instantiating Quick Toggles.
+    @discardableResult
+    static func setAppearanceDarkDirect(_ dark: Bool) -> Bool {
+        guard let theme = appearanceTheme else { return false }
+        theme.set(dark)
+        return true
+    }
+
+    /// Locks the screen immediately (falling back to Screen Saver).
+    static func lockScreenDirect() {
+        if let lock = lockScreenFunction {
+            _ = lock()
+        } else {
+            startScreenSaverDirect()
+        }
+    }
+
+    /// Puts connected displays to sleep off the main thread.
+    static func sleepDisplayDirect(completion: ((Bool) -> Void)? = nil) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let ok = Shell.run("/usr/bin/pmset", ["displaysleepnow"]).status == 0
+            if let completion {
+                DispatchQueue.main.async { completion(ok) }
+            }
+        }
+    }
+
+    /// Toggles a Finder preference (`AppleShowAllFiles` / `CreateDesktop`) and
+    /// restarts Finder cleanly without instantiating `QuickTogglesService`.
+    static func toggleFinderFlagDirect(key: String, default defaultValue: Bool,
+                                       completion: @escaping (_ enabled: Bool, _ ok: Bool) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let value = CFPreferencesCopyAppValue(key as CFString,
+                                                  QuickTogglesSupport.finderDomain as CFString)
+            let next = !QuickTogglesSupport.finderFlag(value, default: defaultValue)
+            CFPreferencesSetAppValue(key as CFString,
+                                     next as CFBoolean,
+                                     QuickTogglesSupport.finderDomain as CFString)
+            CFPreferencesAppSynchronize(QuickTogglesSupport.finderDomain as CFString)
+            let ok = restartFinderDirect()
+            DispatchQueue.main.async { completion(next, ok) }
+        }
+    }
+
     func lockScreen() {
         guard available else { return }
-        if let lock = Self.lockScreenFunction {
-            _ = lock()
+        if Self.lockScreenFunction != nil {
+            Self.lockScreenDirect()
         } else {
             startScreenSaver()
         }
@@ -299,9 +351,7 @@ final class QuickTogglesService: ObservableObject {
 
     func startScreenSaver() {
         guard available else { return }
-        let url = URL(fileURLWithPath: "/System/Library/CoreServices/ScreenSaverEngine.app")
-        NSWorkspace.shared.openApplication(at: url,
-                                           configuration: NSWorkspace.OpenConfiguration())
+        Self.startScreenSaverDirect()
     }
 
     // MARK: - Permission refresh
@@ -386,9 +436,13 @@ final class QuickTogglesService: ObservableObject {
     /// killall does it; never prompts either way. Work-queue only: the exit
     /// poll blocks.
     private func restartFinder() -> Bool {
+        Self.restartFinderDirect()
+    }
+
+    private static func restartFinderDirect() -> Bool {
         if Permissions.automationStatus(for: .finder) == .granted,
            AppleScriptRunner.runDetailed(QuickTogglesSupport.quitFinderSource).ok,
-           waitForFinderExit() {
+           waitForFinderExitDirect() {
             let url = URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = false
@@ -401,7 +455,7 @@ final class QuickTogglesService: ObservableObject {
     /// A quit Finder stays quit (nothing relaunches it), so the poll only
     /// confirms the exit before the relaunch; a Finder that is still around
     /// after the timeout is busy and falls back to killall.
-    private func waitForFinderExit() -> Bool {
+    private static func waitForFinderExitDirect() -> Bool {
         for _ in 0..<30 {
             if Shell.run("/usr/bin/pgrep", ["-x", "Finder"]).status != 0 {
                 return true

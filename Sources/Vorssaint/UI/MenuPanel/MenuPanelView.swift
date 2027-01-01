@@ -1115,7 +1115,7 @@ struct UtilitiesSection: View {
 
 private enum ControlPanelItem: String, PanelOrderItem, Identifiable {
     case mouseScroll, smoothScroll, linearScroll, focusFollowsMouse, mouseAcceleration, mouseNavigation, switcher, cutPaste, autoQuit, shelf, windowMaximize, dockPreview, keyDebounce,
-         dockClick, dockClickHide, dockClickCycle, middleClick, textSnippets, radialMenu, mouseButtonShortcuts, superKey,
+         dockClick, dockClickHide, dockClickCycle, middleClick, touchpadControl, textSnippets, radialMenu, mouseButtonShortcuts, superKey,
          mouseClickDebounce, notch, spacesOrder
 
     var id: String { rawValue }
@@ -1139,6 +1139,7 @@ private enum ControlPanelItem: String, PanelOrderItem, Identifiable {
         case .keyDebounce: return .keyboardDebounce
         case .dockClick, .dockClickHide, .dockClickCycle: return .dockClick
         case .middleClick: return .middleClick
+        case .touchpadControl: return .touchpadControl
         case .textSnippets: return .textSnippets
         case .notch: return .notch
         case .spacesOrder: return .spacesOrder
@@ -1162,7 +1163,7 @@ private enum ControlCategory: String, CaseIterable, Identifiable {
         case .switcher, .dockPreview, .dockClick, .dockClickHide, .dockClickCycle, .windowMaximize, .autoQuit, .notch,
              .spacesOrder:
             return .windows
-        case .mouseScroll, .smoothScroll, .linearScroll, .focusFollowsMouse, .mouseAcceleration, .mouseNavigation, .mouseButtonShortcuts, .middleClick, .keyDebounce,
+        case .mouseScroll, .smoothScroll, .linearScroll, .focusFollowsMouse, .mouseAcceleration, .mouseNavigation, .mouseButtonShortcuts, .middleClick, .touchpadControl, .keyDebounce,
              .textSnippets, .radialMenu, .superKey, .mouseClickDebounce:
             return .inputDevices
         case .cutPaste, .shelf:
@@ -1204,6 +1205,7 @@ struct QuickControlsSection: View {
     @AppStorage(DefaultsKey.dockClickCycleWindows) private var dockClickCycleEnabled = false
     @AppStorage(DefaultsKey.spacesOrderEnabled) private var spacesOrderEnabled = false
     @AppStorage(DefaultsKey.middleClickEnabled) private var middleClickEnabled = false
+    @AppStorage(DefaultsKey.touchpadControlEnabled) private var touchpadControlEnabled = false
     @AppStorage(DefaultsKey.textSnippetsEnabled) private var textSnippetsEnabled = false
     @AppStorage(DefaultsKey.notchEnabled) private var notchEnabled = false
     @AppStorage(DefaultsKey.panelControlNotch) private var showNotch = true
@@ -1236,6 +1238,7 @@ struct QuickControlsSection: View {
     @AppStorage(DefaultsKey.panelControlDockClickCycle) private var showDockClickCycle = true
     @AppStorage(DefaultsKey.panelControlSpacesOrder) private var showSpacesOrder = true
     @AppStorage(DefaultsKey.panelControlMiddleClick) private var showMiddleClick = true
+    @AppStorage(DefaultsKey.panelControlTouchpadControl) private var showTouchpadControl = true
     @AppStorage(DefaultsKey.panelControlTextSnippets) private var showTextSnippets = true
     @AppStorage(DefaultsKey.panelControlRadialMenu) private var showRadialMenu = true
     @AppStorage(DefaultsKey.panelControlMouseButtonShortcuts) private var showMouseButtonShortcuts = true
@@ -1360,6 +1363,7 @@ struct QuickControlsSection: View {
         case .dockClickCycle: return dockClickCycleEnabled
         case .spacesOrder: return spacesOrderEnabled
         case .middleClick: return middleClickEnabled
+        case .touchpadControl: return touchpadControlEnabled
         case .textSnippets: return textSnippetsEnabled
         case .notch: return notchEnabled
         case .radialMenu: return radialMenuEnabled
@@ -1441,6 +1445,7 @@ struct QuickControlsSection: View {
         case .dockClickCycle: return showDockClickCycle
         case .spacesOrder: return showSpacesOrder
         case .middleClick: return showMiddleClick
+        case .touchpadControl: return showTouchpadControl
         case .textSnippets: return showTextSnippets
         case .notch: return showNotch
         case .radialMenu: return showRadialMenu
@@ -1724,6 +1729,18 @@ struct QuickControlsSection: View {
                     MiddleClickService.shared.syncWithPreferences()
                     requestAccessibilityIfNeeded(enabled)
                 }
+        case .touchpadControl:
+            TouchpadControlPanelRow(
+                language: l10n.language,
+                accessibilityGranted: permissions.accessibility,
+                isEditing: editing,
+                visibility: $showTouchpadControl,
+                touchpadControlEnabled: $touchpadControlEnabled,
+                missingPermissionText: missingPermission(l10n.s.permissionAccessibility),
+                permissionButtonTitle: l10n.s.permissionRequest,
+                accessoryTitle: l10n.s.menuSettings,
+                grantAccessibility: grantAccessibility
+            )
         case .textSnippets:
             let snippetStrings = FeatureStrings.snippets(l10n.language)
             PanelToggleRow(title: snippetStrings.pageTitle,
@@ -1911,6 +1928,51 @@ struct QuickControlsSection: View {
         return l10n.s.middleClickEnableCaption
     }
 
+    private struct TouchpadControlPanelRow: View {
+        @ObservedObject private var touchpadControl = TouchpadControlService.shared
+        let language: AppLanguage
+        let accessibilityGranted: Bool
+        let isEditing: Bool
+        @Binding var visibility: Bool
+        @Binding var touchpadControlEnabled: Bool
+        let missingPermissionText: String
+        let permissionButtonTitle: String
+        let accessoryTitle: String
+        let grantAccessibility: () -> Void
+
+        var body: some View {
+            let tcStrings = FeatureStrings.touchpadControl(language)
+            PanelToggleRow(title: tcStrings.title,
+                           caption: captionText(tcStrings),
+                           systemImage: "hand.point.up.left",
+                           isOn: $touchpadControlEnabled,
+                           isEditing: isEditing,
+                           showsDragHandle: true,
+                           visibility: $visibility,
+                           needsAttention: touchpadControlEnabled
+                               && (!accessibilityGranted || touchpadControl.touchDeviceMissing),
+                           permissionButtonTitle: permissionButtonTitle,
+                           permissionAction: (touchpadControlEnabled && !accessibilityGranted) ? grantAccessibility : nil,
+                           accessoryTitle: accessoryTitle,
+                           accessoryAction: {
+                               SettingsRouter.shared.request(AppFeature.touchpadControl.settingsDestination,
+                                                             sidebarFeature: .touchpadControl)
+                               appDelegate()?.openSettingsWindow()
+                           })
+                .onChange(of: touchpadControlEnabled) { _, enabled in
+                    TouchpadControlService.shared.syncWithPreferences()
+                    if enabled, !accessibilityGranted { grantAccessibility() }
+                }
+        }
+
+        private func captionText(_ strings: TouchpadControlStrings) -> String {
+            guard touchpadControlEnabled else { return strings.enableCaption }
+            if !accessibilityGranted { return missingPermissionText }
+            if touchpadControl.touchDeviceMissing { return strings.noTrackpad }
+            return strings.enableCaption
+        }
+    }
+
     private func resetPanelDefaults() {
         PanelLayout.resetItemOrder(key: DefaultsKey.panelControlOrder)
         controlOrderRaw = ""
@@ -1929,6 +1991,7 @@ struct QuickControlsSection: View {
         showDockClickCycle = true
         showSpacesOrder = true
         showMiddleClick = true
+        showTouchpadControl = true
         showTextSnippets = true
         showRadialMenu = true
         showMouseButtonShortcuts = true
