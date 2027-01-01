@@ -284,6 +284,14 @@ enum WindowLayoutFeatureTests {
                 && Defaults.registeredDefaults[DefaultsKey.windowLayoutShortcutCenterTwoThirds] as? String
                     == WindowLayoutAction.clearedShortcutStorageValue,
                "center two thirds starts with no combination of its own")
+        suite.expect(WindowLayoutAction.allCases.contains(.maximizeHeight)
+                && WindowLayoutAction.maximizeHeight.shortcutID == 71
+                && WindowLayoutAction(shortcutID: 71) == .maximizeHeight,
+               "maximize height exists and answers to its own shortcut id")
+        suite.expect(WindowLayoutAction.maximizeHeight.defaultShortcut == nil
+                && Defaults.registeredDefaults[DefaultsKey.windowLayoutShortcutMaximizeHeight] as? String
+                    == WindowLayoutAction.clearedShortcutStorageValue,
+               "maximize height starts with no combination of its own")
         let verticalLayouts: [(WindowLayoutAction, UInt32, String)] = [
             (.topQuarter, 66, DefaultsKey.windowLayoutShortcutTopQuarter),
             (.upperMiddleQuarter, 58, DefaultsKey.windowLayoutShortcutUpperMiddleQuarter),
@@ -322,6 +330,7 @@ enum WindowLayoutFeatureTests {
             let layoutStrings = FeatureStrings.windowLayout(language)
             suite.expect(!layoutStrings.fullScreen.isEmpty && !layoutStrings.previousDisplay.isEmpty
                     && !layoutStrings.marginMaximize.isEmpty
+                    && !layoutStrings.maximizeHeight.isEmpty
                     && !layoutStrings.marginPerEdge.isEmpty
                     && !layoutStrings.centerHalf.isEmpty
                     && !layoutStrings.centerTwoThirds.isEmpty
@@ -653,6 +662,35 @@ enum WindowLayoutFeatureTests {
                && WindowEdgeSnapLayout.previewRect(for: .bottomRight)
                    == CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5),
                "the map draws a placement from the top left, the way the screen shows it")
+        suite.expect(WindowEdgeSnapLayout.previewRect(for: .maximizeHeight) == CGRect(x: 0.3, y: 0, width: 0.4, height: 1),
+               "the map draws maximize height as a full-height window that keeps its own width")
+        let heightLayout = WindowEdgeSnapLayout(storageValue: "top=maximizeHeight")
+        let draggedWindow = CGRect(x: 300, y: 200, width: 500, height: 400)
+        let heightTarget = WindowEdgeSnapSupport.target(at: CGPoint(x: 720, y: snapVisibleFrame.maxY),
+                                                        screens: [snapScreen],
+                                                        layout: heightLayout,
+                                                        window: draggedWindow)
+        suite.expect(heightLayout.actions(for: .top) == [.maximizeHeight]
+               && heightLayout.storageValue == "top=maximizeHeight",
+               "a drop area can be set to maximize height and keeps it across a save")
+        suite.expect(heightTarget
+               == WindowEdgeSnapTarget(zone: .top,
+                                       action: .maximizeHeight,
+                                       frame: CGRect(x: 300, y: 40, width: 500, height: 835),
+                                       visibleFrame: snapVisibleFrame),
+               "a maximize height area previews the full height at the dragged window's own place and width")
+        suite.expect(WindowEdgeSnapSupport.target(at: CGPoint(x: 720, y: snapVisibleFrame.maxY),
+                                                  screens: [snapScreen],
+                                                  layout: heightLayout,
+                                                  window: draggedWindow.offsetBy(dx: 400, dy: 0))?.frame
+               == CGRect(x: 700, y: 40, width: 500, height: 835),
+               "the maximize height preview moves sideways with the dragged window")
+        suite.expect(snapTarget(CGPoint(x: 0, y: 450), layout: heightLayout)
+               == WindowEdgeSnapSupport.target(at: CGPoint(x: 0, y: 450),
+                                               screens: [snapScreen],
+                                               layout: heightLayout,
+                                               window: draggedWindow),
+               "a placement that fills a fixed part of the screen previews the same whichever window is dragged")
 
         let quartzScreenFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let quartzTopCenter = CGPoint(x: 720, y: 0)
@@ -1004,6 +1042,42 @@ enum WindowLayoutFeatureTests {
                                          screenGap: 32)
                == WindowLayoutGeometry.rect(for: .center, current: currentWindow, visibleFrame: visibleFrame),
                "centering keeps the window's size under a screen gap instead of clamping to the inset frame")
+        let maximizeHeightTarget = CGRect(x: 200, y: 40, width: 800, height: 860)
+        suite.expect(WindowLayoutGeometry.rect(for: .maximizeHeight, current: currentWindow, visibleFrame: visibleFrame)
+               == maximizeHeightTarget,
+               "maximize height fills the screen top to bottom and keeps the window's width and place")
+        suite.expect(WindowLayoutGeometry.rect(for: .maximizeHeight, current: currentWindow, visibleFrame: visibleFrame,
+                                         windowGap: 16, screenGap: 32)
+               == CGRect(x: 200, y: 72, width: 800, height: 796),
+               "maximize height takes the screen gap top and bottom and gives up no width to either gap")
+        let overhangingWindow = CGRect(x: 1000, y: 200, width: 800, height: 500)
+        let overhangingTarget = WindowLayoutGeometry.rect(for: .maximizeHeight, current: overhangingWindow,
+                                                          visibleFrame: visibleFrame)
+        suite.expect(overhangingTarget == CGRect(x: 1000, y: 40, width: 800, height: 860)
+                && WindowLayoutGeometry.anchoredRect(for: .maximizeHeight,
+                                                     targetRect: overhangingTarget,
+                                                     actualSize: overhangingTarget.size,
+                                                     visibleFrame: visibleFrame) == overhangingTarget,
+               "maximize height leaves a window hanging off the screen edge where it was sideways")
+        suite.expect(WindowLayoutGeometry.anchoredRect(for: .maximizeHeight,
+                                                       targetRect: maximizeHeightTarget,
+                                                       actualSize: CGSize(width: 800, height: 600),
+                                                       visibleFrame: visibleFrame)
+               == CGRect(x: 200, y: 300, width: 800, height: 600),
+               "a window that cannot grow to the full height stays against the top")
+        suite.expect(WindowLayoutGeometry.accepts(actualRect: maximizeHeightTarget,
+                                                  targetRect: maximizeHeightTarget,
+                                                  action: .maximizeHeight,
+                                                  anchorTolerance: 36)
+                && !WindowLayoutGeometry.accepts(actualRect: currentWindow,
+                                                 targetRect: maximizeHeightTarget,
+                                                 action: .maximizeHeight,
+                                                 anchorTolerance: 36)
+                && !WindowLayoutGeometry.accepts(actualRect: maximizeHeightTarget.offsetBy(dx: 200, dy: 0),
+                                                 targetRect: maximizeHeightTarget,
+                                                 action: .maximizeHeight,
+                                                 anchorTolerance: 36),
+               "maximize height counts as placed only once the window spans the height where it stood")
         suite.expect(WindowLayoutGeometry.screenGapFrame(CGRect(x: 0, y: 0, width: 100, height: 100), screenGap: 128)
                == CGRect(x: 10, y: 10, width: 80, height: 80),
                "an oversized screen gap keeps 80pt of layout space instead of inverting the frame")

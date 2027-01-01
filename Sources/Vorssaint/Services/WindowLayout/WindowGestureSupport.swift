@@ -407,9 +407,10 @@ enum WindowEdgeSnapZone: String, CaseIterable {
 }
 
 /// The placements a drop area can use, in the families Settings lists them
-/// in. Each one fills a fixed part of the screen, so a drag can preview it.
-/// Center, full screen, restore and the display moves depend on the window or
-/// leave the screen, so they are left out.
+/// in. Each one fills a fixed part of the screen, so a drag can preview it,
+/// except maximize height, whose preview follows the dragged window. Center,
+/// full screen, restore and the display moves have no place to preview, so
+/// they are left out.
 enum WindowEdgeSnapPlacementGroup: CaseIterable {
     case halves, thirds, quarterRows, quarterColumns, sixths, corners, other
 
@@ -430,7 +431,7 @@ enum WindowEdgeSnapPlacementGroup: CaseIterable {
         case .corners:
             return [.topLeft, .topRight, .bottomLeft, .bottomRight]
         case .other:
-            return [.maximize, .marginMaximize]
+            return [.maximize, .marginMaximize, .maximizeHeight]
         }
     }
 
@@ -529,10 +530,13 @@ struct WindowEdgeSnapLayout: Equatable {
     }
 
     /// Where a placement puts a window on a 16:10 screen, as fractions of it
-    /// measured from the top left, for the map in Settings to draw.
+    /// measured from the top left, for the map in Settings to draw. Maximize
+    /// height keeps the window's own width, so the map draws it for a centered
+    /// window two fifths of the screen wide.
     static func previewRect(for action: WindowLayoutAction) -> CGRect {
         let screen = CGRect(x: 0, y: 0, width: 1600, height: 1000)
-        let rect = WindowLayoutGeometry.rect(for: action, current: screen, visibleFrame: screen)
+        let window = CGRect(x: 480, y: 250, width: 640, height: 500)
+        let rect = WindowLayoutGeometry.rect(for: action, current: window, visibleFrame: screen)
         return CGRect(x: rect.minX / screen.width,
                       y: (screen.maxY - rect.maxY) / screen.height,
                       width: rect.width / screen.width,
@@ -796,13 +800,18 @@ enum WindowEdgeSnapSupport {
     ///
     /// An edge split into areas divides its length between the corners
     /// equally, the way the map in Settings draws it.
+    ///
+    /// `window` is the dragged window's frame, for the one placement that
+    /// lands where the window is. Without it that placement previews across
+    /// the whole screen.
     static func target(at point: CGPoint,
                        screens: [WindowEdgeSnapScreen],
                        velocity: CGVector = .zero,
                        distance: CGFloat = activationDistance,
                        enabledZones: Set<WindowEdgeSnapZone> =
                            WindowEdgeSnapZone.allEnabled,
-                       layout: WindowEdgeSnapLayout = .standard) -> WindowEdgeSnapTarget? {
+                       layout: WindowEdgeSnapLayout = .standard,
+                       window: CGRect? = nil) -> WindowEdgeSnapTarget? {
         let settledAcross = abs(velocity.dx) <= crossingSpeed
         let settledUpDown = abs(velocity.dy) <= crossingSpeed
         let frames = screens.map(\.frame)
@@ -891,7 +900,7 @@ enum WindowEdgeSnapSupport {
             }
             let action = layout.action(for: zone, along: along)
             let targetFrame = WindowLayoutGeometry.rect(for: action,
-                                                        current: screen.visibleFrame,
+                                                        current: window ?? screen.visibleFrame,
                                                         visibleFrame: screen.visibleFrame,
                                                         windowGap: WindowLayoutGaps.windowGap,
                                                         screenGap: WindowLayoutGaps.screenGap,

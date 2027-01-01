@@ -823,7 +823,7 @@ final class WindowLayoutService: ObservableObject {
                 .leftQuarter, .leftMiddleQuarter, .rightMiddleQuarter, .rightQuarter,
                 .topLeftSixth, .topCenterSixth, .topRightSixth,
                 .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth,
-                .topLeft, .topRight, .bottomLeft, .bottomRight, .marginMaximize:
+                .topLeft, .topRight, .bottomLeft, .bottomRight, .marginMaximize, .maximizeHeight:
             return true
         default:
             return false
@@ -2007,7 +2007,10 @@ final class WindowLayoutService: ObservableObject {
             }
         }
 
-        let target = edgeSnapTarget(atQuartzPoint: location, velocity: edgeSnapTrail.velocity(at: now))
+        let target = edgeSnapPreviewTarget(for: &drag,
+                                           atQuartzPoint: location,
+                                           velocity: edgeSnapTrail.velocity(at: now),
+                                           forceSample: forceSample)
         if target != drag.target {
             drag.target = target
             if let target {
@@ -2085,9 +2088,15 @@ final class WindowLayoutService: ObservableObject {
         drag.restorePending = false
     }
 
-    /// `velocity` is in Quartz points per second, like the point.
-    private func edgeSnapTarget(atQuartzPoint point: CGPoint, velocity: CGVector) -> WindowEdgeSnapTarget? {
+    /// `velocity` is in Quartz points per second, like the point and the
+    /// dragged window's frame.
+    private func edgeSnapTarget(atQuartzPoint point: CGPoint,
+                                velocity: CGVector,
+                                window: CGRect? = nil) -> WindowEdgeSnapTarget? {
         let appKitPoint = CGPoint(x: point.x, y: menuBarScreenTopY - point.y)
+        let appKitWindow = window.map {
+            CGRect(x: $0.minX, y: menuBarScreenTopY - $0.maxY, width: $0.width, height: $0.height)
+        }
         let screens = NSScreen.screens.map {
             WindowEdgeSnapScreen(frame: $0.frame, visibleFrame: $0.windowLayoutVisibleFrame)
         }
@@ -2095,7 +2104,32 @@ final class WindowLayoutService: ObservableObject {
                                             screens: screens,
                                             velocity: CGVector(dx: velocity.dx, dy: -velocity.dy),
                                             enabledZones: enabledEdgeSnapZones,
-                                            layout: edgeSnapLayout)
+                                            layout: edgeSnapLayout,
+                                            window: appKitWindow)
+    }
+
+    /// The target a moving drag previews. Maximize height lands where the
+    /// window is, so its preview follows the dragged window. The window server
+    /// holds that rectangle and answers without asking the app, and it is
+    /// asked no more often than a drag is sampled: a mouse can report a
+    /// thousand times a second. The release only uses the placement, which is
+    /// applied to the frame the window has by then.
+    private func edgeSnapPreviewTarget(for drag: inout WindowEdgeSnapDrag,
+                                       atQuartzPoint point: CGPoint,
+                                       velocity: CGVector,
+                                       forceSample: Bool) -> WindowEdgeSnapTarget? {
+        let target = edgeSnapTarget(atQuartzPoint: point, velocity: velocity)
+        guard let target, target.action == .maximizeHeight else { return target }
+        let sampledAt = ProcessInfo.processInfo.systemUptime
+        if !forceSample, let shown = drag.target,
+           shown.zone == target.zone, shown.action == target.action,
+           shown.visibleFrame == target.visibleFrame,
+           sampledAt - drag.lastSampleAt < edgeSnapSampleInterval {
+            return shown
+        }
+        guard let frame = WindowServerSupport.frame(ofWindowID: drag.key.windowID) else { return target }
+        drag.lastSampleAt = sampledAt
+        return edgeSnapTarget(atQuartzPoint: point, velocity: velocity, window: frame)
     }
 
     /// A pointer that stops at a seam after moving fast sends no further

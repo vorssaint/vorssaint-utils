@@ -235,6 +235,7 @@ struct WindowLayoutSettings: View {
                     actionRow(.maximize)
                     actionRow(.marginMaximize)
                     marginSlider
+                    actionRow(.maximizeHeight)
                     actionRow(.fullScreen)
                     actionRow(.center)
                     actionRow(.previousDisplay)

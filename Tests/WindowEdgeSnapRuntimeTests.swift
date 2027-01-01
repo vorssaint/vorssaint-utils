@@ -183,9 +183,10 @@ enum WindowEdgeSnapRuntimeTests {
         }
         static func target(at point: CGPoint, screens: [WindowEdgeSnapScreen], velocity: CGVector,
                            enabledZones: Set<WindowEdgeSnapZone>,
-                           layout: WindowEdgeSnapLayout) -> WindowEdgeSnapTarget? {
+                           layout: WindowEdgeSnapLayout,
+                           window: CGRect?) -> WindowEdgeSnapTarget? {
             EdgeSnapGeometry.target(at: point, screens: screens, velocity: velocity,
-                                    enabledZones: enabledZones, layout: layout)
+                                    enabledZones: enabledZones, layout: layout, window: window)
         }
     }
     /// The displays the real target lookup sees, in AppKit coordinates. The
@@ -1035,6 +1036,26 @@ enum WindowEdgeSnapRuntimeTests {
         send(chosenEdge, .leftMouseUp, edgePoint)
         suite.expect(chosenEdge.placedActions == [.rightThird],
                      "a window dropped on an area set to another placement lands in that placement")
+
+        reset()
+        zoneActions = "right=maximizeHeight"
+        let heightEdge = Host()
+        send(heightEdge, .leftMouseDown, pressPoint)
+        currentFrame = initialFrame.offsetBy(dx: 40, dy: 0)
+        send(heightEdge, .leftMouseDragged, CGPoint(x: 240, y: 200))
+        DispatchQueue.drainLookups()
+        DispatchQueue.main.drain()
+        currentFrame = movedToEdge
+        send(heightEdge, .leftMouseDragged, edgePoint)
+        let previewAtEdge = heightEdge.previewFrame
+        currentFrame = movedToEdge.offsetBy(dx: -30, dy: 0)
+        send(heightEdge, .leftMouseDragged, CGPoint(x: edgePoint.x - 1, y: edgePoint.y))
+        let previewAfterMove = heightEdge.previewFrame
+        send(heightEdge, .leftMouseUp, CGPoint(x: edgePoint.x - 1, y: edgePoint.y))
+        suite.expect(previewAtEdge == CGRect(x: movedToEdge.minX, y: 0, width: movedToEdge.width, height: 875)
+                        && previewAfterMove == previewAtEdge?.offsetBy(dx: -30, dy: 0)
+                        && heightEdge.placedActions == [.maximizeHeight],
+                     "a maximize height area previews the full height where the dragged window is, follows it, and places it on release")
 
         reset()
         var splitRight = WindowEdgeSnapLayout.standard
