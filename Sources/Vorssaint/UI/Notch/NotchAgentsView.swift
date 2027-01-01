@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AppKit
 import SwiftUI
 
 /// The AI page: cards the person picked, paired across the strip.
@@ -44,7 +45,7 @@ struct NotchAgentsView: View {
         return NotchAgentSupport.rows(NotchAgentSupport.tiles(cards: NotchAgentSupport.cards(), providers: providers,
                                                               codexAccounts: codexAccounts.map(\.id),
                                                               claudeAccount: usage.claudeProfile.isDefault ? nil : usage.claudeProfile.id,
-                                                              snapshot: usage.snapshot),
+                                                              snapshot: usage.snapshot, showsAccountActivity: codex && !preview),
                                       width: size.width)
     }
 
@@ -56,7 +57,7 @@ struct NotchAgentsView: View {
                     Text(text.loading).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if providers.isEmpty {
+            } else if providers.isEmpty && rows.isEmpty {
                 NotchEmptyView(symbol: "sparkles", message: text.empty)
             } else if rows.isEmpty {
                 NotchEmptyView(symbol: "square.grid.2x2", message: text.noCards)
@@ -134,7 +135,8 @@ struct NotchAgentsView: View {
             NotchAgentShareCard(title: text.projectsCard, symbol: NotchAgentCard.projects.symbol,
                                 shares: snapshot.usage(shown).projects, byCost: snapshot.usage(shown).fullyPriced, text: text)
         case .activity:
-            NotchAgentActivityCard(snapshot: snapshot, text: text)
+            NotchAgentActivitySourceCard(snapshot: snapshot, text: text, language: l10n.language,
+                                         showsAccount: codex && !preview)
         case .resets:
             NotchAgentResetsCard(now: now, text: text, showsDefaultAccount: tile.namesDefaultAccount)
         }
@@ -820,18 +822,142 @@ private struct NotchAgentShareCard: View {
 
 // MARK: Activity
 
+private struct NotchAgentActivitySourceCard: View {
+    private struct Refresh: Sendable {
+        let id = UUID()
+        var retryAfter: AgentCodexServer.Failure?
+    }
+
+    /// Reopening the island can recreate the view, but need not rediscover the CLI.
+    @MainActor private static var knownShellPath: String?
+
+    let snapshot: AgentUsageSnapshot
+    let text: NotchAgentStrings
+    let language: AppLanguage
+    let showsAccount: Bool
+    @AppStorage(DefaultsKey.notchAgentsChatGPTActivity) private var prefersAccount = false
+    @State private var refresh = Refresh()
+    @State private var reading: Result<CodexAccountTokenActivity, AgentCodexServer.Failure>?
+
+    private var usingAccount: Bool { prefersAccount && showsAccount }
+
+    var body: some View {
+        let currentRefreshID = usingAccount ? refresh.id : nil
+        Group {
+            if usingAccount {
+                switch reading {
+                case .success(let activity):
+                    NotchAgentActivityCard(snapshot: activity.activitySnapshot(now: Date()), text: text,
+                                           isAccount: true, sourceControl: AnyView(sourceMenu))
+                case .failure(let failure):
+                    accountStatus(failure)
+                case nil:
+                    accountStatus(nil)
+                }
+            } else {
+                NotchAgentActivityCard(snapshot: snapshot, text: text,
+                                       sourceControl: showsAccount ? AnyView(sourceMenu) : nil)
+            }
+        }
+        .task(id: currentRefreshID) {
+            guard !Task.isCancelled, currentRefreshID == (usingAccount ? refresh.id : nil) else { return }
+            reading = nil
+            guard currentRefreshID != nil else { return }
+            // A task can restart when the card reappears. Only the button press
+            // authorizes this attempt to read the login shell's PATH.
+            let request = refresh
+            refresh.retryAfter = nil
+            await readAccount(request)
+        }
+    }
+
+    private var sourceMenu: some View {
+        let source = AgentActivitySourceStrings.localized(language)
+        let selected = usingAccount ? source.profile : source.localLogs
+        return NotchMenuButton(title: selected, items: [
+            NotchMenuItem(title: source.localLogs, checked: !usingAccount) { prefersAccount = false },
+            NotchMenuItem(title: source.profile, checked: usingAccount) {
+                reading = nil
+                prefersAccount = true
+                refresh = Refresh()
+            }
+        ]) {
+            HStack(spacing: 4) {
+                Text(selected).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 7, weight: .semibold))
+            }
+            .font(.system(size: 9.5, weight: .medium))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 5)
+            .frame(height: 17)
+        }
+    }
+
+    private func accountStatus(_ failure: AgentCodexServer.Failure?) -> some View {
+        NotchAgentCardChrome {
+            VStack(alignment: .leading, spacing: 6) {
+                NotchAgentCardHeader(title: text.activityCard, symbol: NotchAgentCard.activity.symbol) { sourceMenu }
+                if let failure {
+                    Text(message(failure))
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                    Button(FeatureStrings.notchMusicExtras(language).retry) {
+                        reading = nil
+                        refresh = Refresh(retryAfter: failure)
+                    }
+                    .buttonStyle(NotchButtonStyle(cornerRadius: 6))
+                } else {
+                    ProgressView().controlSize(.small).accessibilityLabel(text.loading)
+                }
+            }
+        }
+    }
+
+    private func message(_ failure: AgentCodexServer.Failure) -> String {
+        let account = FeatureStrings.codexAccounts(language)
+        switch failure {
+        case .missing: return text.resetsNeedCodex
+        case .needsSignIn: return account.signIn
+        case .outdated, .refused, .unreachable: return AgentActivitySourceStrings.localized(language).unavailable
+        }
+    }
+
+    @MainActor private func readAccount(_ request: Refresh) async {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let apps = AgentCodexServer.appIdentifiers.flatMap { NSWorkspace.shared.urlsForApplications(withBundleIdentifier: $0) }
+        let knownPath = Self.knownShellPath
+        let cancellation = BoundedProcessCancellation()
+        let attempt = await withTaskCancellationHandler(operation: {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .utility).async {
+                    continuation.resume(returning: AgentCodexServer.readProfileActivity(
+                        apps: apps, home: home, shellPath: knownPath, retryAfter: request.retryAfter,
+                        cancellation: cancellation))
+                }
+            }
+        }, onCancel: { cancellation.cancel() })
+        guard !Task.isCancelled, usingAccount, refresh.id == request.id else { return }
+        if let path = attempt.shellPath { Self.knownShellPath = path }
+        reading = attempt.reading
+    }
+}
+
 private struct NotchAgentActivityCard: View {
     let snapshot: AgentUsageSnapshot
     let text: NotchAgentStrings
+    var isAccount = false
+    var sourceControl: AnyView? = nil
     @State private var hovered: Date?
     @Environment(\.locale) private var locale
 
     private func hasActivity(_ day: AgentBucket) -> Bool {
-        day.observedCursorActivity || day.byProvider.values.contains { $0.requests > 0 }
+        if isAccount { return day.total.tokens.total > 0 }
+        return day.observedCursorActivity || day.byProvider.values.contains { $0.requests > 0 }
     }
 
     /// Days in a row with any use, counting today only once it has some.
     private var streak: Int {
+        if isAccount, let days = snapshot.profileStreakDays { return days }
         var count = 0
         for day in snapshot.days.reversed() {
             if hasActivity(day) { count += 1 }
@@ -842,10 +968,11 @@ private struct NotchAgentActivityCard: View {
 
     var body: some View {
         let total = snapshot.historyTotal
-        let byCost = total.unpriced == 0
+        let byCost = !isAccount && total.unpriced == 0
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 6) {
                 NotchAgentCardHeader(title: text.activityCard, symbol: NotchAgentCard.activity.symbol) {
+                    sourceControl
                     if streak > 1 {
                         Label("\(streak)", systemImage: "flame.fill")
                             .labelStyle(NotchAgentInlineLabel())
@@ -856,35 +983,51 @@ private struct NotchAgentActivityCard: View {
                             .accessibilityValue("\(streak)")
                     }
                 }
-                GeometryReader { proxy in
-                    let map = NotchAgentHeatmap.width(height: proxy.size.height, days: snapshot.days)
-                    HStack(alignment: .top, spacing: 14) {
-                        NotchAgentHeatmap(days: snapshot.days, byCost: byCost, hovered: $hovered)
-                            .frame(width: map, height: proxy.size.height)
-                        figures(total: total, byCost: byCost)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                if !isAccount && sourceControl != nil && snapshot.seen.isEmpty {
+                    // The source picker keeps this card visible even before the first log.
+                    Text(snapshot.loaded ? text.empty : text.loading)
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                } else {
+                    GeometryReader { proxy in
+                        let map = NotchAgentHeatmap.width(height: proxy.size.height, days: snapshot.days)
+                        HStack(alignment: .top, spacing: 14) {
+                            NotchAgentHeatmap(days: snapshot.days, byCost: byCost, hovered: $hovered)
+                                .frame(width: map, height: proxy.size.height)
+                                .help(isAccount ? pointed.map { tokenCount($0.total) } ?? "" : "")
+                            figures(total: total, byCost: byCost)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        }
                     }
                 }
             }
         }
     }
 
+    private var pointed: AgentBucket? {
+        hovered.flatMap { date in snapshot.days.first { $0.start == date } }
+    }
+
+    private func tokenCount(_ total: AgentTotals) -> String {
+        text.tokens(total.tokens.total.formatted(.number.locale(locale)))
+    }
+
     /// The total for the whole map, its active days and its busiest day; a
     /// hovered day takes the place of the busiest one.
     private func figures(total: AgentTotals, byCost: Bool) -> some View {
         let activeDays = snapshot.days.lazy.filter(hasActivity).count
-        let busiest = snapshot.days.lazy.filter { $0.total.requests > 0 }
+        let busiest = snapshot.days.lazy
+            .filter { isAccount ? hasActivity($0) : $0.total.requests > 0 }
             .max { $0.total.weight(byCost: byCost) < $1.total.weight(byCost: byCost) }
-        let pointed = hovered.flatMap { date in snapshot.days.first { $0.start == date } }
         let partial = byCost && total.hasPartialCost
         let amount = value(total, byCost: byCost, partial: partial)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(amount)
+            Text(byCost ? amount : text.tokens(amount))
                 .font(.system(size: 17, weight: .medium, design: .rounded))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .accessibilityLabel(text.costDescription(amount, partial: partial))
+                .accessibilityLabel(byCost ? text.costDescription(amount, partial: partial) : text.tokens(amount))
+                .help(byCost ? amount : tokenCount(total))
             Text(AgentFormat.span(days: snapshot.days.count, locale: locale))
                 .font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 4)
@@ -893,24 +1036,27 @@ private struct NotchAgentActivityCard: View {
                 let dayPartial = byCost && day.total.hasPartialCost
                 let date = day.start.formatted(.dateTime.day().month(.abbreviated).locale(locale))
                 figure(pointed == nil ? text.busiestDay : day.start.formatted(.dateTime.weekday(.wide).locale(locale)),
-                       date + " · " + value(day.total, byCost: byCost, partial: dayPartial), partial: dayPartial)
+                       date + " · " + value(day.total, byCost: byCost, partial: dayPartial), partial: dayPartial,
+                       description: isAccount ? date + " · " + tokenCount(day.total) : nil)
+                    .help(byCost ? value(day.total, byCost: true, partial: dayPartial) : tokenCount(day.total))
             }
         }
     }
 
-    private func figure(_ label: String, _ value: String, partial: Bool = false) -> some View {
+    private func figure(_ label: String, _ value: String, partial: Bool = false, description: String? = nil) -> some View {
         HStack(spacing: 6) {
             Text(label).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 4)
             Text(value).monospacedDigit().lineLimit(1)
-                .accessibilityLabel(text.costDescription(value, partial: partial))
+                .accessibilityLabel(description ?? text.costDescription(value, partial: partial))
         }
         .font(.system(size: 10, weight: .medium))
         .minimumScaleFactor(0.85)
     }
 
     private func value(_ totals: AgentTotals, byCost: Bool, partial: Bool) -> String {
-        byCost ? AgentFormat.cost(totals.cost, partial: partial) : AgentFormat.tokens(totals.tokens.total)
+        byCost ? AgentFormat.cost(totals.cost, partial: partial)
+            : AgentFormat.tokens(totals.tokens.total, locale: locale)
     }
 }
 

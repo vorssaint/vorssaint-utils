@@ -95,6 +95,47 @@ struct CursorTranscriptActivity {
     var undatedThrough: Date?
 }
 
+extension CodexAccountTokenActivity {
+    /// Profile buckets are calendar dates, not instants to convert from UTC.
+    /// Place each date directly on the corresponding day of the heatmap.
+    func activitySnapshot(now: Date, timeZone: TimeZone = .current) -> AgentUsageSnapshot {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let civilDate = Date.ISO8601FormatStyle(timeZone: timeZone).year().month().day()
+        let today = calendar.startOfDay(for: now)
+        let totals = Dictionary(uniqueKeysWithValues: days.map { ($0.date, $0.tokens) })
+        // A profile can already have activity for tomorrow in a different time zone.
+        // A farther future bucket must not push today's activity off the chart.
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today
+        let end = (totals[civilDate.format(tomorrow)] ?? 0) > 0 ? tomorrow : today
+        // With no current streak in the reply, use every available civil day.
+        // An empty today is allowed. Any earlier gap ends the run.
+        func inferredStreak() -> Int {
+            var count = 0
+            for offset in 0...totals.count {
+                guard let date = calendar.date(byAdding: .day, value: -offset, to: end) else { break }
+                if (totals[civilDate.format(date)] ?? 0) > 0 {
+                    count += 1
+                } else if offset > 0 {
+                    break
+                }
+            }
+            return count
+        }
+
+        var snapshot = AgentUsageSnapshot(loaded: true, now: now)
+        snapshot.profileStreakDays = currentStreakDays ?? inferredStreak()
+        snapshot.days = (0..<AgentUsageSnapshot.dayCount).compactMap { index in
+            guard let date = calendar.date(byAdding: .day, value: index - (AgentUsageSnapshot.dayCount - 1), to: end)
+            else { return nil }
+            guard let count = totals[civilDate.format(date)] else { return AgentBucket(start: date) }
+            // The service supplies a token total, without input/output or request counts.
+            return AgentBucket(start: date, byProvider: [.codex: AgentTotals(tokens: AgentTokens(input: count))])
+        }
+        return snapshot
+    }
+}
+
 struct AgentUsageSnapshot: Equatable {
     static let dayCount = 91
     static let historyDuration = TimeInterval(dayCount) * 86_400
@@ -104,6 +145,8 @@ struct AgentUsageSnapshot: Equatable {
     var periods: [AgentPeriod: AgentPeriodUsage] = [:]
     /// Oldest first, ending with today.
     var days: [AgentBucket] = []
+    /// Current ChatGPT streak, independent of the visible heatmap. Nil for local logs.
+    var profileStreakDays: Int?
     /// Today's hours, from midnight.
     var hours: [AgentBucket] = []
     var limits: [AgentProvider: AgentLimits] = [:]

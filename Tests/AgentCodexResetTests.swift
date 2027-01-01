@@ -3,12 +3,16 @@
 
 import Foundation
 
-/// Codex's banked resets: the answers its server gives, where the tool is
-/// found, and whole conversations with a stand-in server.
+/// Codex account reads and banked resets, executable discovery, and whole
+/// conversations with a stand-in server.
 enum AgentCodexResetTests {
     static func run(_ suite: TestSuite) {
         answers(suite)
+        activityAnswers(suite)
+        activityWindow(suite)
+        profileStreak(suite)
         discovery(suite)
+        profileDiscovery(suite)
         conversations(suite)
     }
 
@@ -99,17 +103,111 @@ enum AgentCodexResetTests {
                      "a log read late never replaces the account's newer reading, and a newer log line does")
     }
 
+    private static func activityAnswers(_ suite: TestSuite) {
+        let activity = AgentCodexServer.activity(json("""
+        {"dailyUsageBuckets":[
+           {"startDate":"2028-02-29","tokens":9007199254740993},
+           {"startDate":"2026-12-27","tokens":2100000000},
+           {"startDate":"2026-12-26","tokens":0},
+           {"startDate":"2026-12-27","tokens":2100000000}
+        ]}
+        """))
+        suite.expect(activity?.days == [
+            .init(date: "2026-12-26", tokens: 0),
+            .init(date: "2026-12-27", tokens: 2_100_000_000),
+            .init(date: "2028-02-29", tokens: 9_007_199_254_740_993),
+        ], "the profile preserves civil dates and exact token counts, sorted once without identical duplicates")
+        suite.expect(AgentCodexServer.activity(json(#"{"dailyUsageBuckets":[]}"#))?.days == []
+                        && AgentCodexServer.activity(json(#"{"dailyUsageBuckets":null}"#)) == nil
+                        && AgentCodexServer.activity(json(#"{"summary":{}}"#)) == nil,
+                     "an explicit empty history is different from unavailable daily buckets")
+        let invalid = [
+            #"{"startDate":"2026-02-29","tokens":100}"#,
+            #"{"startDate":"2026-12-27T00:00:00Z","tokens":100}"#,
+            #"{"startDate":"2026-2-09","tokens":100}"#,
+            #"{"startDate":"2026-12-27","tokens":-1}"#,
+            #"{"startDate":"2026-12-27","tokens":1.5}"#,
+            #"{"startDate":"2026-12-27","tokens":true}"#,
+            #"{"startDate":"2026-12-27","tokens":"50"}"#,
+            #"{"startDate":"2026-12-27","tokens":9223372036854775808}"#,
+            #"{"startDate":"2026-12-26","tokens":9223372036854775807},{"startDate":"2026-12-27","tokens":1}"#,
+            #"{"startDate":"2026-12-27","tokens":40},{"startDate":"2026-12-27","tokens":50}"#,
+        ]
+        suite.expect(invalid.allSatisfy { AgentCodexServer.activity(json("{\"dailyUsageBuckets\":[\($0)]}")) == nil },
+                     "malformed counts, dates and conflicting bucket duplicates cannot masquerade as an exact total")
+    }
+
+    private static func activityWindow(_ suite: TestSuite) {
+        let west = TimeZone(secondsFromGMT: -8 * 3_600)!
+        let today = DateComponents(calendar: Calendar(identifier: .gregorian), timeZone: west,
+                                   year: 2026, month: 12, day: 31).date!
+        let first = CodexAccountTokenActivity.Day(date: "2026-12-31", tokens: 24)
+        let remote = CodexAccountTokenActivity.Day(date: "2027-01-01", tokens: 17)
+        let outlier = CodexAccountTokenActivity.Day(date: "2099-12-31", tokens: 52)
+        let current = CodexAccountTokenActivity(days: [first, .init(date: remote.date, tokens: 0), outlier])
+            .activitySnapshot(now: today, timeZone: west)
+        suite.expect(current.days.last?.start == today && current.historyTotal.tokens.total == 24,
+                     "an empty tomorrow and a distant future bucket cannot displace current profile activity")
+        let ahead = CodexAccountTokenActivity(days: [first, remote, outlier])
+            .activitySnapshot(now: today, timeZone: west)
+        suite.expect(ahead.days.last?.start == today.addingTimeInterval(86_400)
+                        && ahead.days.last?.total.tokens.total == 17 && ahead.historyTotal.tokens.total == 41,
+                     "the profile may already have activity on the next civil day across a year boundary")
+    }
+
+    private static func profileStreak(_ suite: TestSuite) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let today = calendar.date(from: DateComponents(year: 2027, month: 1, day: 1))!
+        let style = Date.ISO8601FormatStyle(timeZone: calendar.timeZone).year().month().day()
+        // Cross a year boundary and the fall clock change without assuming 24-hour days.
+        let days = (0..<145).map { offset in
+            let date = calendar.date(byAdding: .day, value: -offset, to: today)!
+            return CodexAccountTokenActivity.Day(date: style.format(date), tokens: 1)
+        }
+        func chart(_ input: [CodexAccountTokenActivity.Day]) -> AgentUsageSnapshot {
+            CodexAccountTokenActivity(days: input).activitySnapshot(now: today, timeZone: calendar.timeZone)
+        }
+        let full = chart(days)
+        suite.expect(full.profileStreakDays == 145 && full.days.count == 91 && full.historyTotal.tokens.total == 91,
+                     "a streak inferred from all available dates does not widen the chart or increase its total")
+        var gap = days
+        gap.remove(at: 109)
+        suite.expect(chart(gap).profileStreakDays == 109, "a missing date outside the chart breaks the run")
+        gap[92] = .init(date: gap[92].date, tokens: 0)
+        suite.expect(chart(gap).profileStreakDays == 92, "an explicit zero outside the chart breaks the run")
+        suite.expect(chart(Array(days.dropFirst())).profileStreakDays == 144
+                     && chart(Array(days.dropFirst(2))).profileStreakDays == 0,
+                     "only today can be skipped at the end of a streak")
+        let ahead = days + [.init(date: "2027-01-02", tokens: 1), .init(date: "2099-12-31", tokens: 1)]
+        suite.expect(chart(ahead).profileStreakDays == 146, "the fallback uses the chart’s bounded profile date")
+
+        func fromServer(_ value: String) -> Int? {
+            let result = json("""
+            {"summary":{"currentStreakDays":\(value),"longestStreakDays":230},
+             "dailyUsageBuckets":[{"startDate":"2027-01-01","tokens":6}]}
+            """)
+            return AgentCodexServer.activity(result)?.activitySnapshot(now: today, timeZone: calendar.timeZone)
+                .profileStreakDays
+        }
+        suite.expect(fromServer("145") == 145 && fromServer("0") == 0,
+                     "the current streak, including zero, takes priority over history and the record")
+        suite.expect(["null", "-1", "true", "5.5", #""145""#, "9223372036854775808"].allSatisfy { fromServer($0) == 1 },
+                     "a missing or invalid optional streak still allows a daily fallback")
+    }
+
     // MARK: Discovery
 
     private static func discovery(_ suite: TestSuite) {
         let home = URL(fileURLWithPath: "/Users/someone", isDirectory: true)
         let app = URL(fileURLWithPath: "/Applications/Agent.app", isDirectory: true)
         suite.expect(AgentCodexServer.candidates(apps: [app], home: home, searchPath: "/shell/bin:relative:/more").map(\.path)
-                        == ["/Applications/Agent.app/Contents/Resources/codex-cli/bin/codex",
+                        == ["/Applications/Agent.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+                            "/Applications/Agent.app/Contents/Resources/codex-cli/bin/codex",
                             "/Applications/Agent.app/Contents/Resources/codex",
                             "/Users/someone/.local/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
                             "/shell/bin/codex", "/more/codex"],
-                     "the desktop app's copy comes first, in its current then its earlier layout, then the installers' folders and the shell's")
+                     "the desktop app's copy comes first, including the nested CLI app, before the installers' folders and the shell's")
 
         let root = FileManager.default.temporaryDirectory.appending(path: "vorss-codex-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -132,6 +230,10 @@ enum AgentCodexResetTests {
         tool(bundled)
         suite.expect(AgentCodexServer.executable(apps: [fakeApp], home: fakeHome) == bundled,
                      "the desktop app's own copy wins over an installed one")
+        let nested = fakeApp.appending(path: "Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex")
+        tool(nested)
+        suite.expect(AgentCodexServer.executable(apps: [fakeApp], home: fakeHome) == nested,
+                     "the current desktop app's nested CLI is found before legacy copies")
 
         let environment = AgentCodexServer.environment(for: URL(fileURLWithPath: "/tool/bin/codex"), searchPath: nil,
                                                        base: ["PATH": "/usr/bin:/bin", "HOME": "/Users/someone"])
@@ -143,6 +245,89 @@ enum AgentCodexResetTests {
     }
 
     // MARK: Conversations
+
+    private static func profileDiscovery(_ suite: TestSuite) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "vorss-codex-path-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let home = folder.appending(path: "home", directoryHint: .isDirectory)
+        let bin = folder.appending(path: "custom-bin", directoryHint: .isDirectory)
+        let dependencies = folder.appending(path: "dependencies", directoryHint: .isDirectory)
+        let codex = bin.appending(path: "codex")
+        let probe = dependencies.appending(path: "vorss-profile-dependency")
+        for directory in [bin, dependencies] {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        let fakeCodex = #"""
+            #!/bin/sh
+            [ "$CODEX_HOME" = "${0%/*/*}/home/.codex" ] && command -v vorss-profile-dependency >/dev/null || exit 2
+            while IFS= read -r line; do
+              case "$line" in
+                *'"method":"initialize"'*) printf '%s\n' '{"id":1,"result":{}}' ;;
+                *'"method":"account/usage/read"'*) printf '%s\n' '{"id":2,"result":{"dailyUsageBuckets":[]}}' ;;
+              esac
+            done
+            """#
+        guard FileManager.default.createFile(atPath: codex.path, contents: Data(fakeCodex.utf8),
+                                             attributes: [.posixPermissions: 0o755]),
+              FileManager.default.createFile(atPath: probe.path, contents: Data("#!/bin/sh\n".utf8),
+                                             attributes: [.posixPermissions: 0o755]) else {
+            suite.expect(false, "the custom-PATH Codex fixture is written")
+            return
+        }
+
+        // Resolve only the fixture so an installed Codex cannot be run by this test.
+        func discover(_ apps: [URL], _ home: URL, _ path: String?) -> URL? {
+            AgentCodexServer.candidates(apps: apps, home: home, searchPath: path).first { $0 == codex }
+        }
+        var expectedPath = "\(bin.path):\(dependencies.path)"
+        var shellReads = 0
+        func loginPath() -> String? {
+            shellReads += 1
+            return expectedPath
+        }
+        let initial = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: nil,
+                                                          cancellation: BoundedProcessCancellation(),
+                                                          loginPath: loginPath, findExecutable: discover)
+        suite.expect(initial.reading == .failure(.missing) && shellReads == 0,
+                     "opening profile activity does not start the login shell")
+        let retried = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: nil, retryAfter: .missing,
+                                                          cancellation: BoundedProcessCancellation(),
+                                                          loginPath: loginPath, findExecutable: discover)
+        suite.expect((try? retried.reading.get())?.days == [] && retried.shellPath == expectedPath && shellReads == 1,
+                     "retry finds the CLI and its dependency using the login shell's PATH and the default Codex home")
+        let refreshed = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: retried.shellPath,
+                                                            cancellation: BoundedProcessCancellation(),
+                                                            loginPath: loginPath, findExecutable: discover)
+        suite.expect((try? refreshed.reading.get())?.days == [] && shellReads == 1,
+                     "refresh can reuse a previously discovered PATH without running the shell again")
+        let cancelled = BoundedProcessCancellation()
+        cancelled.cancel()
+        let skipped = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: nil, retryAfter: .missing,
+                                                          cancellation: cancelled, loginPath: loginPath, findExecutable: discover)
+        suite.expect(skipped.reading == .failure(.unreachable) && shellReads == 1,
+                     "cancelling a profile retry before discovery also skips the login shell")
+
+        // A version manager can move a dependency while the CLI itself stays in place.
+        let moved = folder.appending(path: "new-dependencies", directoryHint: .isDirectory)
+        do {
+            try FileManager.default.moveItem(at: dependencies, to: moved)
+        } catch {
+            suite.expect(false, "the fixture dependency can move to a new directory")
+            return
+        }
+        expectedPath = "\(bin.path):\(moved.path)"
+        let stale = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: refreshed.shellPath,
+                                                        cancellation: BoundedProcessCancellation(),
+                                                        loginPath: loginPath, findExecutable: discover)
+        suite.expect(stale.reading == .failure(.unreachable) && shellReads == 1,
+                     "a cached PATH can locate Codex but miss a moved dependency without running the shell")
+        let recovered = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: stale.shellPath,
+                                                            retryAfter: .unreachable,
+                                                            cancellation: BoundedProcessCancellation(),
+                                                            loginPath: loginPath, findExecutable: discover)
+        suite.expect((try? recovered.reading.get())?.days == [] && recovered.shellPath == expectedPath && shellReads == 2,
+                     "retry after a failed launch refreshes a previously cached login PATH")
+    }
 
     /// Answers each question by its method, with a notification, a request
     /// of its own and a line that is not JSON along the way, the way the real
@@ -170,6 +355,22 @@ enum AgentCodexResetTests {
                 printf '%s\n' 'not json' '{"method":"account/rateLimits/updated","params":{}}' \
                   '{"id":3,"result":{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":0,"windowDurationMins":10080,"resetsAt":4102444800}}},"rateLimitResetCredits":{"availableCount":1,"credits":[{"id":"only","status":"available","expiresAt":4102444800}]}}}'
               fi ;;
+            *'"method":"account/usage/read"'*)
+              case "$STAND_IN" in
+                profile)
+                  printf '%s\n' '{"method":"account/rateLimits/updated","params":{}}' \
+                    '{"id":2,"result":{"summary":{},"dailyUsageBuckets":[{"startDate":"2026-12-27","tokens":2100000000}]}}' ;;
+                profileEmpty)
+                  printf '%s\n' '{"id":2,"result":{"summary":{},"dailyUsageBuckets":[]}}' ;;
+                profileUnavailable)
+                  printf '%s\n' '{"id":2,"result":{"summary":{},"dailyUsageBuckets":null}}' ;;
+                profileMalformed)
+                  printf '%s\n' '{"id":2,"result":{"dailyUsageBuckets":[{"startDate":"2026-12-31","tokens":false}]}}' ;;
+                signedOut)
+                  printf '%s\n' '{"id":2,"error":{"code":-32600,"message":"ChatGPT authentication required to read token usage"}}' ;;
+                *)
+                  printf '%s\n' '{"id":2,"error":{"code":-32601,"message":"Method not found"}}' ;;
+              esac ;;
             *'"method":"account/rateLimitResetCredit/consume"'*)
               case "$line" in
                 *'"idempotencyKey":"use-1"'*'"creditId":"only"'* | *'"creditId":"only"'*'"idempotencyKey":"use-1"'*)
@@ -209,6 +410,21 @@ enum AgentCodexResetTests {
         suite.expect(AgentCodexServer.check(server, environment: environment("signedOut")) == .failure(.needsSignIn)
                         && AgentCodexServer.check(server, environment: environment("old")) == .failure(.outdated),
                      "a signed-out account and a Codex without resets say so")
+
+        let profile = AgentCodexServer.readActivity(server, environment: environment("profile"))
+        suite.expect((try? profile.get())?.days == [.init(date: "2026-12-27", tokens: 2_100_000_000)]
+                        && (try? AgentCodexServer.readActivity(server, environment: environment("profileEmpty")).get())?.days == [],
+                     "a profile read asks for daily account usage and accepts an explicitly empty history")
+        suite.expect(AgentCodexServer.readActivity(server, environment: environment("profileUnavailable")) == .failure(.unreachable)
+                        && AgentCodexServer.readActivity(server, environment: environment("profileMalformed")) == .failure(.unreachable)
+                        && AgentCodexServer.readActivity(server, environment: environment("signedOut")) == .failure(.needsSignIn)
+                        && AgentCodexServer.readActivity(server, environment: environment("old")) == .failure(.outdated),
+                     "the profile distinguishes unavailable or invalid data from sign-in and compatibility errors")
+        let cancelled = BoundedProcessCancellation()
+        cancelled.cancel()
+        suite.expect(AgentCodexServer.readActivity(server, environment: environment("silent"),
+                                                   cancellation: cancelled) == .failure(.unreachable),
+                     "a cancelled profile read does not wait for the server")
 
         let used = AgentCodexServer.redeem(server, environment: environment("plan"), credit: "only", key: "use-1")
         suite.expect(used.outcome == .success(.reset) && used.summary?.available == 1,

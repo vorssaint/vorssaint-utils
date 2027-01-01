@@ -30,6 +30,10 @@ enum NotchAgentLimitReadingTests {
         // Two cards at the pairing threshold, each with 12-point side padding.
         let smallestPairedWidth = (NotchAgentSupport.pairWidth - NotchAgentSupport.spacing) / 2 - 24
         for language in AppLanguage.allCases {
+            let source = AgentActivitySourceStrings.localized(language)
+            suite.expect(AgentActivitySourceStrings.supportedCodes.contains(language.rawValue)
+                         && !source.localLogs.isEmpty && !source.profile.isEmpty && !source.unavailable.isEmpty
+                         && source.localLogs != source.profile, "distinct profile source labels for \(language.rawValue)")
             let text = FeatureStrings.notchAgents(language)
             let locale = language.formattingLocale()
             for display in NotchAgentLimitDisplay.allCases {
@@ -110,6 +114,53 @@ enum NotchAgentLimitReadingTests {
         func announces(_ nodes: [AnyObject], _ reading: String) -> Bool {
             nodes.contains { $0.accessibilityLabel?() == reading || readingText($0) == reading }
         }
+
+        let west = TimeZone(secondsFromGMT: -8 * 3_600)!
+        let profile = CodexAccountTokenActivity(days: [
+            .init(date: "2026-12-27", tokens: 2_105_071_903)
+        ])
+        let profileDay = DateComponents(calendar: Calendar(identifier: .gregorian), timeZone: west,
+                                        year: 2026, month: 12, day: 27).date!
+        let account = profile.activitySnapshot(now: profileDay, timeZone: west)
+        suite.expect(account.days.count == 91 && account.days.last?.start == profileDay
+                        && account.historyTotal.tokens.total == 2_105_071_903
+                        && account.historyTotal.requests == 0 && account.periods.isEmpty,
+                     "profile counts keep the service's calendar day and do not create local requests or totals")
+        let profileNodes = nodes(NotchAgentActivityCard(snapshot: account, text: text, isAccount: true))
+        suite.expect(announces(profileNodes, text.tokens(AgentFormat.tokens(2_105_071_903, locale: locale)))
+                        && announces(profileNodes, text.busiestDay),
+                     "profile activity reads as tokens without relying on local request counts or pricing")
+        // A profile streak can predate both the chart and the available daily buckets.
+        let dayStyle = Date.ISO8601FormatStyle(timeZone: west).year().month().day()
+        let buckets = (0..<91).map { offset -> [String: Any] in
+            let day = profileDay.addingTimeInterval(-Double(offset) * 86_400)
+            return ["startDate": dayStyle.format(day), "tokens": 1]
+        }
+        let summary = ["currentStreakDays": 145, "longestStreakDays": 203]
+        let profileHistory = AgentCodexServer.activity(["summary": summary, "dailyUsageBuckets": buckets])
+        if let chart = profileHistory?.activitySnapshot(now: profileDay, timeZone: west) {
+            let card = nodes(NotchAgentActivityCard(snapshot: chart, text: text, isAccount: true))
+            suite.expect(chart.days.count == 91 && chart.historyTotal.tokens.total == 91
+                         && announces(card, "91") && card.contains {
+                            $0.accessibilityLabel?() == text.streak && readingText($0) == "145"
+                         }, "the flame announces the current profile streak independently of the 91 active days on the map")
+        } else {
+            suite.expect(false, "valid daily buckets with a profile summary are readable")
+        }
+        let hoveredDay = profileDay.addingTimeInterval(-86_400)
+        let hoveredProfile = nodes(NotchAgentActivityCard(snapshot: account, text: text, isAccount: true, hovered: hoveredDay))
+        let formattedDay = hoveredDay.formatted(.dateTime.day().month(.abbreviated).locale(locale))
+        suite.expect(announces(hoveredProfile, formattedDay + " · " + text.tokens("0")),
+                     "the hovered profile day announces its own count in tokens, including zero")
+        let localLogs = AgentActivitySourceStrings.localized(language).localLogs
+        let firstRun = nodes(NotchAgentActivityCard(snapshot: snapshot([]), text: text,
+                                                     sourceControl: AnyView(Text(localLogs))))
+        suite.expect(announces(firstRun, localLogs) && announces(firstRun, text.empty)
+                        && !announces(firstRun, AgentFormat.cost(0)),
+                     "the profile picker keeps the empty local history message instead of inventing a zero cost")
+        let emptyProfile = CodexAccountTokenActivity(days: []).activitySnapshot(now: profileDay, timeZone: west)
+        suite.expect(emptyProfile.days.count == 91 && emptyProfile.historyTotal.tokens.total == 0,
+                     "an available profile with no daily usage renders an empty calendar")
 
         let earlier = today.addingTimeInterval(-4 * 86_400)
         let earlierReply = reply(.cursor, "fixture", earlier, 1.25)

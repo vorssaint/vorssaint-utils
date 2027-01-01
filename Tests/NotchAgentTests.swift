@@ -3314,13 +3314,15 @@ enum NotchAgentTests {
         let keys = [DefaultsKey.notchAgentsEnabled, DefaultsKey.notchAgentsClaude, DefaultsKey.notchAgentsCodex,
                     DefaultsKey.notchAgentsOpenCode, DefaultsKey.notchAgentsCopilot, DefaultsKey.notchAgentsCursor,
                     DefaultsKey.notchAgentsCardOrder, DefaultsKey.notchAgentsHiddenCards, DefaultsKey.notchAgentsPeriod,
-                    DefaultsKey.notchAgentsLimitDisplay, DefaultsKey.notchAgentsLimitFocus, DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsReadout,
+                    DefaultsKey.notchAgentsChatGPTActivity, DefaultsKey.notchAgentsLimitDisplay, DefaultsKey.notchAgentsLimitFocus,
+                    DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsReadout,
                     DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsFinishMinimum, DefaultsKey.notchAgentsLimitAlert,
                     DefaultsKey.notchAgentsLimitThreshold, DefaultsKey.notchAgentsDailyBudget, DefaultsKey.notchAgentsPriceUpdates]
         suite.expect(keys.allSatisfy { Defaults.registeredDefaults[$0] != nil } && SettingsBackupSupport.exportKeys().isSuperset(of: keys)
                         && Defaults.registeredDefaults[DefaultsKey.notchAgentsEnabled] as? Bool == false
+                        && Defaults.registeredDefaults[DefaultsKey.notchAgentsChatGPTActivity] as? Bool == false
                         && Defaults.registeredDefaults[DefaultsKey.notchAgentsPriceUpdates] as? Bool == true,
-                     "AI preferences travel in backups, with Agents opt-in and prices kept current when enabled")
+                     "AI preferences travel in backups, with Agents and profile reads opt-in and prices kept current when enabled")
         suite.expect(NotchAgentSupport.updatesPrices(in: defaults), "prices stay current unless turned off")
         defaults.set(false, forKey: DefaultsKey.notchAgentsPriceUpdates)
         suite.expect(!NotchAgentSupport.updatesPrices(in: defaults), "turning price updates off stops the download")
@@ -3347,6 +3349,23 @@ enum NotchAgentTests {
         suite.expect(cursorCards.map(\.card) == [.live] && NotchAgentSupport.contentHeight([cursorCards]) == NotchAgentSupport.cardHeight
                         && NotchAgentSupport.tiles(cards: [.spend, .projects], providers: [.cursor]).isEmpty,
                      "Cursor alone shows the Now card at its ordinary height and respects hiding it")
+        let activityFirst: [NotchAgentCard] = [.activity, .limits, .live, .spend]
+        let profileWithoutLocalLogs = NotchAgentSupport.tiles(cards: activityFirst, providers: [], showsAccountActivity: true)
+        suite.expect(profileWithoutLocalLogs.map(\.card) == [.activity]
+                        && NotchAgentSupport.contentHeight(NotchAgentSupport.rows(profileWithoutLocalLogs, width: 424))
+                            == NotchAgentSupport.chartHeight
+                        && NotchAgentSupport.tiles(cards: activityFirst, providers: []).isEmpty,
+                     "the profile source has room for its chart without local providers and stays absent when unavailable")
+        let cursorWithProfile = NotchAgentSupport.tiles(cards: activityFirst, providers: [.cursor], showsAccountActivity: true)
+        suite.expect(cursorWithProfile.map(\.card) == [.activity, .live]
+                        && NotchAgentSupport.contentHeight(NotchAgentSupport.rows(cursorWithProfile, width: 424))
+                            == NotchAgentSupport.chartHeight + NotchAgentSupport.spacing + NotchAgentSupport.cardHeight,
+                     "unmetered Cursor keeps the profile chart in the selected order without adding unrelated cards")
+        let activityHidden: [NotchAgentCard] = [.limits, .live, .spend]
+        suite.expect(NotchAgentSupport.tiles(cards: activityHidden, providers: [], showsAccountActivity: true).isEmpty
+                        && NotchAgentSupport.tiles(cards: activityHidden, providers: [.cursor], showsAccountActivity: true)
+                            .map(\.card) == [.live],
+                     "the profile source respects hiding Activity with and without local providers")
         var cursorHistory = AgentUsageSnapshot()
         let usage = AgentTotals(tokens: AgentTokens(output: 7), requests: 1)
         cursorHistory.days = [AgentBucket(start: Date(), byProvider: [.claude: usage])]
