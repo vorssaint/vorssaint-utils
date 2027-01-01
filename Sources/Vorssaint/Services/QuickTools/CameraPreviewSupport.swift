@@ -6,6 +6,16 @@ import Foundation
 enum CameraPreviewLayout {
     static let cornerRadius: CGFloat = 14
     static let borderWidth: CGFloat = 1
+    static let defaultSize = CGSize(width: 320, height: 240)
+
+    /// The floating mirror after a double-click: two thirds of the screen's
+    /// visible area, in the mirror's own 4:3 shape and never below its usual size.
+    static func enlargedSize(in screen: CGSize) -> CGSize {
+        let ratio = defaultSize.width / defaultSize.height
+        let width = min(screen.width * 2 / 3, screen.height * 2 / 3 * ratio)
+        guard width > defaultSize.width else { return defaultSize }
+        return CGSize(width: width.rounded(), height: (width / ratio).rounded())
+    }
 
     /// Keep the corners of the rectangular video inside the rounded inner border.
     static func videoSize(in surface: CGSize) -> CGSize {
