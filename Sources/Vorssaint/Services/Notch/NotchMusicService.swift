@@ -33,6 +33,7 @@ final class NotchMusicService: ObservableObject {
     @Published private(set) var queueLoading = false
     @Published private(set) var queueActionPending = false
     @Published private(set) var queueActionFailed = false
+    @Published private(set) var audioFocusBrowserJSBlocked: String?
     /// A player moved on to another song; see NotchTrackChange. Sent before
     /// the song is published, while every surface still shows the old one.
     let trackChanges = PassthroughSubject<Void, Never>()
@@ -62,6 +63,8 @@ final class NotchMusicService: ObservableObject {
     private var input: Pipe?
     private var generation = UUID()
     private var wantsPlayback = false
+    private var wantsAudioFocus = false
+    private var wantsAdapter: Bool { wantsPlayback || wantsAudioFocus }
     private var includeOtherPlayers = false
     private var restartCount = 0
     private var restartWork: DispatchWorkItem?
@@ -71,6 +74,25 @@ final class NotchMusicService: ObservableObject {
     /// never saved across launches of the app.
     private var chosenSource: NotchPlaybackSource.Selection?
     private var restoringSource = false
+    private static let focusFadeDuration: TimeInterval = 0.75
+    private static let focusFadeSteps = 20
+    private var audioFocus = NotchAudioFocusTracker()
+    /// Changes when focus state is dropped. It outlives an adapter restart,
+    /// which must not strand a player halfway through a pause.
+    private var focusGeneration = UUID()
+    private var focusResumeWork: DispatchWorkItem?
+    private var focusFades: [NotchPlaybackSource.Selection: DispatchWorkItem] = [:]
+    /// Players asked to pause that no reading has shown paused yet.
+    private var pendingFocusPauses: Set<NotchPlaybackSource.Selection> = []
+    /// A browser with many tabs answers slowly and must not hold up the
+    /// island's own controls.
+    private let focusQueue = DispatchQueue(label: "com.vorssaint.audio-focus", qos: .userInitiated)
+    /// Ordered stack of muted players (most recently muted last) so only one
+    /// source is ever unmuted when playback becomes idle.
+    private var mutedByFocus: [NotchPlaybackSource.Selection] = []
+    private var audioFocusBrowserJSBlockedBundleID: String?
+    private var latestFocusSources: [NotchPlaybackSource] = []
+
     private var artworkCache = NotchArtworkCache<(image: NSImage, tint: NotchArtworkTint?)>()
     private var artworkWork: DispatchWorkItem?
     private var automationTarget: NotchMusicAutomation.Target?
@@ -100,10 +122,10 @@ final class NotchMusicService: ObservableObject {
 
     func start() {
         let includeOtherPlayers = UserDefaults.standard.bool(forKey: DefaultsKey.notchIncludeOtherPlayers)
-        if wantsPlayback {
-            guard self.includeOtherPlayers != includeOtherPlayers else { return }
-            stop()
-        }
+        guard !wantsPlayback || self.includeOtherPlayers != includeOtherPlayers else { return }
+        // Audio focus may already run an adapter. It replies only to changes,
+        // so the island needs a new one to show what is playing now.
+        if wantsAdapter { endAdapter() }
         self.includeOtherPlayers = includeOtherPlayers
         wantsPlayback = true
         awaitingPlayback = true
@@ -112,7 +134,7 @@ final class NotchMusicService: ObservableObject {
     }
 
     private func launch() {
-        guard wantsPlayback, process == nil else { return }
+        guard wantsAdapter, process == nil else { return }
         guard let arguments = Self.adapter else { connectionEnded(); return }
         let process = Process()
         let output = Pipe()
@@ -242,6 +264,11 @@ final class NotchMusicService: ObservableObject {
     /// the next reading replaces it at once. Later readings of the gap never
     /// extend the grace period.
     private func receive(_ reading: Reading) {
+        processAudioFocus(sources: reading.sources)
+        guard wantsPlayback else {
+            if sources != reading.sources { sources = reading.sources }
+            return
+        }
         // A player that still lists a song when another player's paused song
         // takes its place was paused. During a gap it had left, the song it
         // lists again can be its next one, still loading.
@@ -294,11 +321,11 @@ final class NotchMusicService: ObservableObject {
         if let launchedAt, ProcessInfo.processInfo.systemUptime - launchedAt > 60 { restartCount = 0 }
         launchedAt = nil
         disconnect()
-        guard wantsPlayback, restartCount < 2 else { awaitingPlayback = false; return }
+        guard wantsAdapter, restartCount < 2 else { awaitingPlayback = false; return }
         restartCount += 1
         let requested = generation
         let work = DispatchWorkItem { [weak self] in
-            guard let self, self.wantsPlayback, self.generation == requested else { return }
+            guard let self, self.wantsAdapter, self.generation == requested else { return }
             self.restartWork = nil
             self.launch()
         }
@@ -309,6 +336,7 @@ final class NotchMusicService: ObservableObject {
     /// The redraw checks the track playing now, since the adapter can change
     /// it before this queued update reaches the main thread.
     private func requestBrowserArtwork(for playback: NotchPlayback?) {
+        guard wantsPlayback else { return }
         NotchBrowserArtwork.shared.request(for: playback) { [weak self] in
             DispatchQueue.main.async { self?.applyBrowserArtwork() }
         }
@@ -374,17 +402,25 @@ final class NotchMusicService: ObservableObject {
     }
 
     func stop() {
+        // Every preference sync repeats this; audio focus keeps its adapter.
+        guard wantsPlayback || !wantsAudioFocus else { return }
         wantsPlayback = false
         awaitingPlayback = false
+        endAdapter()
+        launch()
+    }
+
+    private func endAdapter() {
         restartWork?.cancel()
         restartWork = nil
         restartCount = 0
         trackChange.reset()
-        disconnect()
+        disconnect(resettingFocus: !wantsAudioFocus)
     }
 
-    private func disconnect() {
+    private func disconnect(resettingFocus: Bool = true) {
         endPlaybackGap()
+        if resettingFocus { resetAudioFocus() }
         artworkWork?.cancel()
         artworkWork = nil
         artworkCache = .init()
@@ -721,6 +757,259 @@ final class NotchMusicService: ObservableObject {
         automationAction = nil
         awaitingAutomationValidation = false
         commandPending = false
+    }
+
+    func syncAudioFocus() {
+        let enabled = AppFeature.audioFocus.isAvailable
+            && UserDefaults.standard.bool(forKey: DefaultsKey.audioFocusEnabled)
+        guard enabled || wantsAudioFocus else { return }
+        wantsAudioFocus = enabled
+        guard enabled else {
+            resetAudioFocus()
+            // The adapter leaves with its last consumer.
+            if !wantsPlayback { stop() }
+            return
+        }
+        if !focusCrossfadeEnabled {
+            for fade in focusFades.values { fade.cancel() }
+            focusFades.removeAll()
+            mutedByFocus.removeAll()
+            AppVolumeMixer.shared.clearAllFocusGains()
+            for selection in pendingFocusPauses { deliverFocusPause(selection) }
+        }
+        if process == nil, restartWork == nil {
+            includeOtherPlayers = UserDefaults.standard.bool(forKey: DefaultsKey.notchIncludeOtherPlayers)
+            restartCount = 0
+            launch()
+        }
+    }
+
+    private func resetAudioFocus() {
+        focusGeneration = UUID()
+        focusResumeWork?.cancel()
+        focusResumeWork = nil
+        for fade in focusFades.values { fade.cancel() }
+        focusFades.removeAll()
+        pendingFocusPauses.removeAll()
+        mutedByFocus.removeAll()
+        latestFocusSources.removeAll()
+        setBrowserJSBlocked(bundleID: nil, name: nil)
+        AppVolumeMixer.shared.clearAllFocusGains()
+        audioFocus.reset()
+    }
+
+    private func setBrowserJSBlocked(bundleID: String?, name: String?) {
+        audioFocusBrowserJSBlockedBundleID = bundleID
+        // Publishing an unchanged value still redraws every music surface.
+        if audioFocusBrowserJSBlocked != name { audioFocusBrowserJSBlocked = name }
+    }
+
+    func clearAudioFocusBrowserJSBlocked(ifTerminated bundleID: String?) {
+        guard let bundleID, bundleID == audioFocusBrowserJSBlockedBundleID else { return }
+        setBrowserJSBlocked(bundleID: nil, name: nil)
+    }
+
+    private func clearBrowserJSBlockedIfMatching(_ selection: NotchPlaybackSource.Selection) {
+        guard let blocked = audioFocusBrowserJSBlockedBundleID else { return }
+        let resolved = NotchMusicAutomation.scriptableBrowserBundleID(for: selection) ?? selection.bundleIdentifier
+        if resolved == blocked {
+            setBrowserJSBlocked(bundleID: nil, name: nil)
+        }
+    }
+
+    private var focusCrossfadeEnabled: Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.audioFocusCrossfade)
+    }
+
+    private func startFocusFade(for selection: NotchPlaybackSource.Selection,
+                                from requestedStart: Float? = nil,
+                                to endGain: Float,
+                                completion: (() -> Void)? = nil) -> Bool {
+        let startGain = requestedStart ?? AppVolumeMixer.shared.currentFocusGain(for: selection)
+        cancelFocusFade(for: selection)
+        guard focusCrossfadeEnabled,
+              AppVolumeMixer.shared.setFocusGain(startGain, for: selection) else {
+            return false
+        }
+        let steps = Self.focusFadeSteps
+        let interval = Self.focusFadeDuration / Double(steps)
+        func scheduleStep(_ step: Int) {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                let eased = Float(0.5 * (1 - cos(.pi * Double(step) / Double(steps))))
+                let gain = startGain + (endGain - startGain) * eased
+                _ = AppVolumeMixer.shared.setFocusGain(gain, for: selection)
+                if step >= steps {
+                    self.focusFades.removeValue(forKey: selection)
+                    // The row can leave the mixer mid-fade, and must not come
+                    // back at whatever level the last step reached.
+                    if endGain == 1 { AppVolumeMixer.shared.clearFocusGain(for: selection) }
+                    completion?()
+                } else {
+                    scheduleStep(step + 1)
+                }
+            }
+            focusFades[selection] = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + interval, execute: work)
+        }
+        scheduleStep(1)
+        return true
+    }
+
+    private func cancelFocusFade(for selection: NotchPlaybackSource.Selection) {
+        focusFades.removeValue(forKey: selection)?.cancel()
+    }
+
+    /// Players that focus already quieted, whether or not they still report
+    /// playing.
+    private var yieldedToFocus: Set<NotchPlaybackSource.Selection> { pendingFocusPauses.union(mutedByFocus) }
+
+    private var isPlayingUnyielded: Bool {
+        let yielded = yieldedToFocus
+        return latestFocusSources.contains { $0.hasTrack && $0.isPlaying && !yielded.contains($0.selection) }
+    }
+
+    /// Silences a player and records it, so it is always restored later.
+    private func holdMuted(_ selection: NotchPlaybackSource.Selection) {
+        guard focusCrossfadeEnabled, AppVolumeMixer.shared.setFocusGain(0, for: selection) else { return }
+        mutedByFocus.removeAll { $0 == selection }
+        mutedByFocus.append(selection)
+        scheduleIdleResumeIfNeeded()
+    }
+
+    private func deliverFocusPause(_ selection: NotchPlaybackSource.Selection) {
+        // Muted before asking: a player that ignores the request, or answers
+        // late, is still silent and still on record. The reading that shows it
+        // paused, or idle playback, gives its level back.
+        holdMuted(selection)
+        // The interrupting player may have blinked off during the fade. Idle
+        // playback restores this one unless something plays again first.
+        guard isPlayingUnyielded else {
+            pendingFocusPauses.remove(selection)
+            return
+        }
+        deliverFocus(pause: true, to: selection)
+        // A player that cannot be paused keeps playing. Stop waiting for it, so
+        // stopping it by hand later is not mistaken for this pause.
+        let requested = focusGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, self.focusGeneration == requested else { return }
+            self.pendingFocusPauses.remove(selection)
+        }
+    }
+
+    private func deliverFocus(pause: Bool, to selection: NotchPlaybackSource.Selection) {
+        let requested = focusGeneration
+        focusQueue.async { [weak self] in
+            let result = NotchMusicAutomation.sendFocus(pause: pause, to: selection)
+            DispatchQueue.main.async {
+                guard let self, self.focusGeneration == requested else { return }
+                switch result {
+                case .succeeded:
+                    self.clearBrowserJSBlockedIfMatching(selection)
+                    return
+                case .browserJSDisabled(let bundleID, let name):
+                    self.setBrowserJSBlocked(bundleID: bundleID, name: name)
+                case .failed:
+                    break
+                }
+                // Focus may have moved again while the app was answering.
+                guard pause ? self.audioFocus.currentFocus != selection : !self.isPlayingUnyielded else { return }
+                self.sendFocus(pause ? .focusPause(selection) : .focusResume(selection))
+            }
+        }
+    }
+
+    private func processAudioFocus(sources: [NotchPlaybackSource]) {
+        guard wantsAudioFocus else { return }
+        latestFocusSources = sources
+        let activeSelections = Set(sources.filter(\.hasTrack).map(\.selection))
+        for removed in yieldedToFocus.subtracting(activeSelections) {
+            cancelFocusFade(for: removed)
+            AppVolumeMixer.shared.clearFocusGain(for: removed)
+        }
+        mutedByFocus.removeAll { !activeSelections.contains($0) }
+        pendingFocusPauses.formIntersection(activeSelections)
+
+        // Once a player reports paused, give its level back so a later manual
+        // resume plays at full volume. One fading back in has yet to start.
+        for source in sources where !source.isPlaying {
+            if pendingFocusPauses.remove(source.selection) != nil { cancelFocusFade(for: source.selection) }
+            guard focusFades[source.selection] == nil else { continue }
+            mutedByFocus.removeAll { $0 == source.selection }
+            AppVolumeMixer.shared.clearFocusGain(for: source.selection)
+        }
+
+        let yielded = yieldedToFocus
+        let update = audioFocus.update(
+            sources: sources,
+            resumeWhenStopped: UserDefaults.standard.bool(forKey: DefaultsKey.audioFocusResume),
+            ignoringYielded: yielded,
+            frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier
+        )
+        guard let focused = update.focused else {
+            scheduleIdleResumeIfNeeded(tracked: update.awaitsResume)
+            return
+        }
+        // Players already quieted stay as they are, so a seek in the focused
+        // one does not make it fade in again.
+        let toPause = update.pause.filter {
+            !yielded.contains($0) && !NotchMusicAutomation.sharesBrowser($0, focused)
+        }
+        mutedByFocus.removeAll { $0 == focused }
+        pendingFocusPauses.remove(focused)
+        if yielded.contains(focused) || AppVolumeMixer.shared.currentFocusGain(for: focused) < 1 {
+            _ = startFocusFade(for: focused, to: 1)
+        } else if !toPause.isEmpty {
+            _ = startFocusFade(for: focused, from: 0, to: 1)
+        }
+        for selection in toPause {
+            pendingFocusPauses.insert(selection)
+            let fading = startFocusFade(for: selection, to: 0) { [weak self] in
+                self?.deliverFocusPause(selection)
+            }
+            if !fading { deliverFocusPause(selection) }
+        }
+        scheduleIdleResumeIfNeeded()
+    }
+
+    private func scheduleIdleResumeIfNeeded(tracked: Bool = false) {
+        guard tracked || !mutedByFocus.isEmpty, !isPlayingUnyielded else {
+            focusResumeWork?.cancel()
+            focusResumeWork = nil
+            return
+        }
+        guard focusResumeWork == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.focusResumeWork = nil
+            guard !self.isPlayingUnyielded else { return }
+            // Restore at most ONE player so two previously muted/paused apps
+            // never blast simultaneously when a third app stops.
+            guard let selection = self.audioFocus.resumeIfIdle(
+                sources: self.latestFocusSources,
+                resumeWhenStopped: UserDefaults.standard.bool(forKey: DefaultsKey.audioFocusResume),
+                ignoringYielded: self.yieldedToFocus
+            ) ?? self.mutedByFocus.last else { return }
+            self.pendingFocusPauses.remove(selection)
+            self.mutedByFocus.removeAll { $0 == selection }
+            // One that never paused only needs its level back.
+            if !self.latestFocusSources.contains(where: { $0.selection == selection && $0.isPlaying }) {
+                self.deliverFocus(pause: false, to: selection)
+            }
+            if !self.startFocusFade(for: selection, from: 0, to: 1) {
+                AppVolumeMixer.shared.clearFocusGain(for: selection)
+            }
+        }
+        focusResumeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + NotchAudioFocusTracker.resumeGracePeriod, execute: work)
+    }
+
+    private func sendFocus(_ command: Command) {
+        guard process?.isRunning == true, let input else { return }
+        _ = commandWriter.submit(command, context: nil, write: { data in
+            try input.fileHandleForWriting.write(contentsOf: data)
+        }, failed: {})
     }
 
 }

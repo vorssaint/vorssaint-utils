@@ -54,6 +54,8 @@ enum MixerUniversalRoutingContract {
         static var bundleIDs: [AudioObjectID: String] = [:]
         static var processNames: [pid_t: String] = [:]
         static var deviceLists: [AudioObjectID: [AudioObjectID]] = [:]
+        func focusGain(for app: MixerApp) -> Float { 1 }
+        func effectiveGain(for app: MixerApp) -> Float { app.gain * focusGain(for: app) }
         static var reads: [(AudioObjectID, AudioObjectPropertySelector, AudioObjectPropertyScope)] = []
         static var writes: [(AudioObjectID, AudioObjectPropertySelector)] = []
         static var writeStatus: OSStatus = noErr

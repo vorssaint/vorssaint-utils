@@ -339,6 +339,10 @@ private func sendPlaybackCommand(_ request: NotchPlaybackRequest) {
     case .queue(let request): NotchNativeQueue.configure(request); return
     case .queueStop: NotchNativeQueue.configure(nil); return
     case .queuePlay(let selected): NotchNativeQueue.play(selected); return
+    case .focusPause(let selection):
+        NotchNativePlayback.sendFocusCommand(1, to: selection); return
+    case .focusResume(let selection):
+        NotchNativePlayback.sendFocusCommand(0, to: selection); return
     default: break
     }
     guard let context = request.context,
@@ -355,7 +359,7 @@ private func sendPlaybackCommand(_ request: NotchPlaybackRequest) {
         }
         identifier = 24
         options = [key: position] as CFDictionary
-    case .queue, .queueStop, .queuePlay, .validate, .source: return
+    case .queue, .queueStop, .queuePlay, .validate, .source, .focusPause, .focusResume: return
     }
     emit(["sent": NotchNativePlayback.send(identifier, options: options, to: target)])
 }

@@ -342,6 +342,10 @@ enum SettingsDirectory {
                                         (.mixer, [s.mixerSection]),
                                         (.soundOutputSwitcher, [s.soundOutputSwitcherTitle]),
                                         (.audioPriority, [s.audioPrioritySection]),
+                                        (.audioFocus, [FeatureStrings.notchMusicExtras(language).audioFocusSection,
+                                                       FeatureStrings.notchMusicExtras(language).audioFocus,
+                                                       FeatureStrings.notchMusicExtras(language).audioFocusResume,
+                                                       FeatureStrings.notchMusicExtras(language).audioFocusCrossfade]),
                                         (.keepAwake, [s.globalHotkeySection, s.hotkeyToggle]),
                                        ]),
                 // Searching any feature name lands here even when the feature

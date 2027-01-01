@@ -474,9 +474,79 @@ final class AppVolumeMixer: ObservableObject {
         restoreLoweredOutputVolume()
     }
 
+    /// Transient audio-focus fade multipliers. Never persisted, so saved
+    /// per-app mixer levels stay untouched. Each keeps the row it was applied
+    /// to: a player that quit can no longer be looked up, and its row must not
+    /// come back silent when the app reopens.
+    private var focusAttenuations: [NotchPlaybackSource.Selection: (rowID: String, gain: Float)] = [:]
+
+    private func focusGain(for app: MixerApp) -> Float {
+        focusAttenuations.values.first { $0.rowID == app.id }?.gain ?? 1
+    }
+
+    private func effectiveGain(for app: MixerApp) -> Float {
+        app.gain * focusGain(for: app)
+    }
+
+    /// The process lookups run once per fade; its other steps reuse the row.
+    private func matchingFocusApp(for selection: NotchPlaybackSource.Selection) -> MixerApp? {
+        let rows = apps.filter { !$0.isBypassed }
+        if let rowID = focusAttenuations[selection]?.rowID { return rows.first { $0.id == rowID } }
+        if let exact = rows.first(where: { $0.ownerPid == selection.pid }) { return exact }
+        let responsiblePID = ResponsibleProcess.owner(of: selection.pid)
+        return rows.first { $0.ownerPid == responsiblePID }
+            ?? rows.first { $0.persistenceID == selection.bundleIdentifier }
+            ?? ResponsibleProcess.regularAppOwner(of: selection.pid)?.bundleIdentifier.flatMap { owner in
+                rows.first { $0.persistenceID == owner }
+            }
+            ?? selection.bundleIdentifier.range(of: ".app.").flatMap { marker in
+                rows.first { $0.persistenceID == String(selection.bundleIdentifier[..<marker.lowerBound]) }
+            }
+    }
+
+    func currentFocusGain(for selection: NotchPlaybackSource.Selection) -> Float {
+        focusAttenuations[selection]?.gain ?? 1
+    }
+
+    /// Applies a transient fade multiplier (`0...1`) to an active app without
+    /// modifying its saved mixer volume. Returns `false` if unavailable.
+    @discardableResult
+    func setFocusGain(_ gain: Float, for selection: NotchPlaybackSource.Selection) -> Bool {
+        guard !stopped, !needsPermission, Self.isSupported, let app = matchingFocusApp(for: selection) else { return false }
+        let clamped = min(max(gain.isFinite ? gain : 1, 0), 1)
+        // A browser's players share one row; the latest one to fade decides.
+        focusAttenuations = focusAttenuations.filter { $0.value.rowID != app.id }
+        if clamped < 0.999 { focusAttenuations[selection] = (app.id, clamped) }
+        let targetGain = effectiveGain(for: app)
+        if let engine = engines[app.id], app.matches(engine), !engine.requiresRebuild {
+            engine.gain = targetGain
+        }
+        if let build = builds.pending[app.id], app.matches(build.configuration) {
+            build.gainBox.updatePendingGain(targetGain)
+        }
+        applyRouting(for: app, keepingUnityTap: clamped < 0.999)
+        return true
+    }
+
+    func clearFocusGain(for selection: NotchPlaybackSource.Selection) {
+        guard let rowID = focusAttenuations.removeValue(forKey: selection)?.rowID,
+              let app = apps.first(where: { $0.id == rowID }) else { return }
+        applyRouting(for: app, keepingUnityTap: false)
+    }
+
+    func clearAllFocusGains() {
+        guard !focusAttenuations.isEmpty else { return }
+        let ids = Set(focusAttenuations.values.map(\.rowID))
+        focusAttenuations.removeAll()
+        for app in apps where ids.contains(app.id) {
+            applyRouting(for: app, keepingUnityTap: false)
+        }
+    }
+
     /// Full teardown for the hub: taps, per-process listeners and the global
     /// HAL listeners all go away, and the published state empties out.
     func stop() {
+        focusAttenuations.removeAll()
         stopAll()
         sessionVolumes.removeAll()
         sessionRoutes.removeAll()
@@ -1377,7 +1447,7 @@ final class AppVolumeMixer: ObservableObject {
         if let engine { updated.limitGain(on: engine) }
         if let build = builds.pending[app.id] {
             if updated.matches(build.configuration), appNeedsEngine(updated) {
-                build.gainBox.updatePendingGain(updated.gain)
+                build.gainBox.updatePendingGain(effectiveGain(for: updated))
             } else {
                 builds.invalidate(app.id)
             }
@@ -1599,7 +1669,7 @@ final class AppVolumeMixer: ObservableObject {
             return
         }
         if let engine = engines[app.id], app.matches(engine), !engine.requiresRebuild {
-            engine.gain = app.gain
+            engine.gain = effectiveGain(for: app)
             return
         }
         if let delay = configurationRepairDelay(for: app.id) {
@@ -1618,6 +1688,7 @@ final class AppVolumeMixer: ObservableObject {
         guard engineRecovery.allowsBuild(app.id, configuration: configuration) else { return }
         guard #available(macOS 14.4, *), let build = builds.begin(app.id, configuration: configuration,
                                                                   volume: app.routedVolume) else { return }
+        build.gainBox.updatePendingGain(effectiveGain(for: app))
         let token = build.token
 
         if MixerRoutingSupport.isAirPlaySentinel(targetOutputDeviceUID) {
@@ -1745,7 +1816,7 @@ final class AppVolumeMixer: ObservableObject {
             _ = retryInvalidatedEngine(for: id, invalidBuild: true)
             return
         }
-        engine.gain = latestApp.gain
+        engine.gain = effectiveGain(for: latestApp)
         configurationRepairs.removeValue(forKey: id)
         let previous = engines.updateValue(engine, forKey: id)
         engineChangeAt[id] = CFAbsoluteTimeGetCurrent()
@@ -1807,6 +1878,7 @@ final class AppVolumeMixer: ObservableObject {
     private func rowMayBeTapped(_ app: MixerApp) -> Bool {
         guard !app.isBypassed else { return false }
         if app.pendingVolume != nil { return true }
+        if focusGain(for: app) < 0.999 { return true }
         return MixerRoutingSupport.rowMayBeTapped(
             savedVolume: storedVolume(for: app.identity, saved: savedVolumes()),
             savedRouteUID: storedRoute(for: app.identity, saved: savedOutputDeviceUIDs()),
@@ -1817,7 +1889,7 @@ final class AppVolumeMixer: ObservableObject {
     /// A playing app's tap survives its slider passing through 100%; see
     /// `MixerRoutingSupport.keepsTapAtUnity`.
     private func keepsTapAtUnity(_ app: MixerApp, engine: any GainEngine) -> Bool {
-        guard !app.isBypassed, !app.audioObjects.isEmpty,
+        guard !app.isBypassed, focusGain(for: app) >= 0.999, !app.audioObjects.isEmpty,
               let target = app.effectiveOutputDeviceUID else { return false }
         return MixerRoutingSupport.keepsTapAtUnity(
             volume: app.routedVolume,
@@ -1832,6 +1904,7 @@ final class AppVolumeMixer: ObservableObject {
     private func appNeedsEngine(_ app: MixerApp) -> Bool {
         guard !app.isBypassed else { return false }
         if app.pendingVolume != nil { return !app.audioObjects.isEmpty && app.effectiveOutputDeviceUID != nil }
+        if focusGain(for: app) < 0.999 { return !app.audioObjects.isEmpty && app.effectiveOutputDeviceUID != nil }
         // A universal route and its effective output come from one snapshot.
         // The picker may already show the next successful choice, but that
         // must not dismantle this route before its replacement is ready.
@@ -2529,7 +2602,7 @@ final class AppVolumeMixer: ObservableObject {
                 builds.invalidate(id)
                 continue
             }
-            build.gainBox.updatePendingGain(app.gain)
+            build.gainBox.updatePendingGain(effectiveGain(for: app))
         }
 
         for (id, engine) in Array(engines) {

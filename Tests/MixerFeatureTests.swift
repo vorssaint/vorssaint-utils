@@ -945,6 +945,13 @@ enum MixerFeatureTests {
         suite.expect(mixerCode.contains("keepsTapAtUnity(app, engine: engine) {")
                      && mixerCode.contains("guard appNeedsEngine(app) || (keepsAtUnity && !clockIsGone) else {"),
                      "both routing and reconcile keep a playing app's tap at 100%")
+        suite.expect(mixerCode.contains("guard !app.isBypassed, focusGain(for: app) >= 0.999, !app.audioObjects.isEmpty,")
+                     && mixerCode.contains("if focusGain(for: app) < 0.999 { return true }")
+                     && mixerCode.contains("if focusGain(for: app) < 0.999 { return !app.audioObjects.isEmpty && app.effectiveOutputDeviceUID != nil }")
+                     && mixerCode.contains("build.gainBox.updatePendingGain(targetGain)")
+                     && !mixerCode.contains("enum FocusTapState")
+                     && !mixerCode.contains("func focusTapState("),
+                     "audio focus attenuation keeps taps active, updates pending builds, and drops dead FocusTapState")
         suite.expect(mixerCode.contains("let gain = box.value * ramp.next(toward: compensation.value, hostTime: now.pointee.mHostTime)")
                      && mixerCode.contains("let currentGain = box.value * ramp.next(toward: compensation.value, hostTime: now.pointee.mHostTime)")
                      && mixerCode.components(separatedBy: "let ramp = TapLevelRamp()").count == 3,

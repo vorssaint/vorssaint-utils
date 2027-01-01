@@ -212,6 +212,7 @@ enum NotchMusicHardeningTests {
         pendingCommands(suite)
         controlLifecycle(suite)
         NotchMusicAutomationTests.run(suite)
+        NotchAudioFocusTests.run(suite)
     }
 
     private static func sourceSwitching(_ suite: TestSuite) {
@@ -1474,6 +1475,24 @@ enum NotchMusicHardeningTests {
         Contract.DispatchQueue.main.drain()
         suite.expect(service.launches == cancelledLaunches && !service.wantsPlayback && !service.awaitingPlayback,
                "disabling, hiding the last consumer or suspending cancels delayed recovery")
+
+        // Audio focus keeps an adapter while the island is closed.
+        let focused = Contract.Service()
+        focused.wantsAudioFocus = true
+        focused.launch()
+        let source = NotchPlaybackSource(pid: 42, bundleIdentifier: "test.player", isMusicApp: true,
+                                         isPlaying: true, hasTrack: true)
+        focused.receive(.init(playback: current, artwork: nil, tint: nil, sources: [source],
+                              automatic: true, selectedPID: nil))
+        suite.expect(focused.playback == nil && focused.sources == [source],
+                     "a reading for audio focus alone does no island work")
+        focused.start()
+        suite.expect(focused.launches == 2 && focused.awaitingPlayback,
+                     "opening the island asks for what is playing now instead of waiting for a change")
+        focused.stop()
+        for _ in 0..<100 { focused.stop() }
+        suite.expect(focused.launches == 3 && focused.process != nil && focused.playback == nil,
+                     "closing the island clears it once and leaves audio focus its adapter")
         service.start()
         service.connectionEnded()
         service.stop()

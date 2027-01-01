@@ -74,6 +74,12 @@ enum NotchPlaybackRoutingContract {
         app.processIdentifier == 10
     }
     static func vorssaintNowPlayingGet() { refreshes += 1 }
+    static var focusCommands: [(Int32, NotchPlaybackSource.Selection)] = []
+    @discardableResult
+    static func sendFocusCommand(_ command: Int32, to selection: NotchPlaybackSource.Selection) -> Bool {
+        focusCommands.append((command, selection))
+        return true
+    }
     typealias NotchNativePlayback = NotchPlaybackRoutingContract
     enum NotchNativeQueue {
         static var request: UUID?
@@ -159,6 +165,9 @@ enum NotchPlaybackRoutingContract {
 enum NotchPlaybackRoutingTests {
     static func run(_ suite: TestSuite) {
         typealias Adapter = NotchPlaybackRoutingContract
+        let longTitle = Adapter.sourceTrackKey(["kMRMediaRemoteNowPlayingInfoTitle": String(repeating: "音", count: 120)])
+        suite.expect(longTitle.map { $0.utf8.count <= 256 } == true,
+                     "a long title cut inside a character still fits the bound its reader enforces")
         let musicPath = NSObject()
         let otherPath = NSObject()
         let music = Adapter.Target(path: musicPath)

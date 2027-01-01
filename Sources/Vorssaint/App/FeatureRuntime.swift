@@ -329,6 +329,7 @@ final class FeatureRuntime: ObservableObject {
             AudioInputDeviceManager.shared.syncWithPreferences()
             AudioPriorityService.shared.syncWithPreferences()
         },
+        .audioFocus: { NotchMusicService.shared.syncAudioFocus() },
         .micMute: { MicMuteService.shared.syncWithPreferences() },
         .quickToggles: { QuickTogglesService.shared.syncWithPreferences() },
         .quitApps: { QuickTogglesService.shared.syncWithPreferences() },
