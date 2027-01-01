@@ -181,23 +181,24 @@ enum NotchDownloadSupport {
     static let maximumObservedFiles = 32
     /// Folder entries the page lists, newest first.
     static let maximumListedFiles = 200
-    static let percentSize: CGFloat = 10
     static let compactNameWingThreshold: CGFloat = 94
     private static let compactNameMinimumWing: CGFloat = 64
     private static let compactNameMaximumWing: CGFloat = 160
-    /// Progress rounds up to a full hundred near the end, and four of the
-    /// languages part the number from its sign, so the narrowest wing cannot
-    /// hold the widest reading at full size. It shrinks rather than wrap or
-    /// lose a digit.
-    static let percentMinimumScale: CGFloat = 0.75
-
     static func percentFormat(_ language: AppLanguage) -> FloatingPointFormatStyle<Double>.Percent {
         .percent.precision(.fractionLength(0)).locale(Locale(identifier: language.rawValue))
     }
 
     /// Digits carry no descenders, so their ink is about the cap height.
     static func percentInset(in geometry: NotchGeometry) -> CGFloat {
-        geometry.compactActivityEdgeInset(boxHeight: percentSize * 0.72, radius: 0)
+        geometry.compactActivityEdgeInset(boxHeight: NotchCompactTypography.reading.capHeight, radius: 0)
+    }
+
+    /// Fit the widest rounded value at the reading font before considering an optional filename.
+    static func minimumProgressWing(in geometry: NotchGeometry, language: AppLanguage) -> CGFloat {
+        let provisional = geometry.compactDownloadGeometry()
+        let width = NotchCompactTypography.width((1.0).formatted(percentFormat(language)),
+                                                 font: NotchCompactTypography.reading)
+        return max(44, ceil(width + percentInset(in: provisional) + provisional.compactActivityCameraInsets.trailing))
     }
 
     /// Restore the file name only when menus leave a readable wing. Otherwise
@@ -209,8 +210,9 @@ enum NotchDownloadSupport {
         let provisional = geometry.compactDownloadGeometry(wing: compactNameWingThreshold)
         let icon = min(17, provisional.compactActivityContentHeight - NotchLayout.compactEdgeGap * 2)
         let inset = provisional.compactActivityEdgeInset(boxHeight: icon, radius: icon / 2)
+        let inner = max(4, provisional.compactActivityCameraInsets.leading)
         return min(compactNameMaximumWing,
-                   max(compactNameMinimumWing, (inset + compactNameContentWidth(name, icon: icon) + 4).rounded(.up)))
+                   max(compactNameMinimumWing, (inset + compactNameContentWidth(name, icon: icon) + inner).rounded(.up)))
     }
 
     /// The island asks for its geometry on every layout and progress tick, so
@@ -227,7 +229,7 @@ enum NotchDownloadSupport {
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: icon, weight: .regular))?
             .size.width ?? icon + 3
         let title = (name as NSString).size(withAttributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .medium)
+            .font: NotchCompactTypography.title
         ]).width.rounded(.up)
         let width = max(icon, symbol) + 6 + title
         measuredCompactName = (name, icon, width)

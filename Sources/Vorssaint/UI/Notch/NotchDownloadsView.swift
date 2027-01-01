@@ -247,9 +247,11 @@ struct NotchDownloadStrip: View {
     private var iconInset: CGFloat {
         geometry.compactActivityEdgeInset(boxHeight: iconSize, radius: iconSize / 2)
     }
+    private var percentInset: CGFloat { NotchDownloadSupport.percentInset(in: geometry) }
 
     var body: some View {
         let item = downloads.items.first { $0.active && !$0.completed }
+        let cameraInsets = geometry.compactActivityCameraInsets
         Button { service.openActivity(.downloads) } label: {
             HStack(spacing: 0) {
                 HStack(spacing: 6) {
@@ -257,39 +259,41 @@ struct NotchDownloadStrip: View {
                         Image(systemName: "arrow.down.circle.fill").font(.system(size: iconSize))
                         if NotchDownloadSupport.showsCompactName(in: geometry) {
                             Text(item?.name ?? FeatureStrings.notchFiles(l10n.language).downloadsTitle)
-                                .font(.system(size: 11, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                                .font(Font(NotchCompactTypography.title as CTFont)).lineLimit(1).truncationMode(.middle)
                         }
                     }
                 }
                 .padding(.leading, geometry.compactActivityWingWidth >= 40 ? iconInset : 0)
-                .padding(.trailing, 4)
+                .padding(.trailing, max(0, 4 - cameraInsets.leading))
                 // Each wing anchors to its own edge, so the silhouette's curve
                 // decides the margin instead of the content's own width.
-                .frame(width: geometry.compactActivityWingWidth, alignment: .leading).clipped()
+                .notchCompactWing(width: geometry.compactActivityWingWidth, cameraInset: cameraInsets.leading,
+                                  leading: true, height: geometry.compactActivityContentHeight, alignment: .leading,
+                                  center: geometry.compactActivityCenter)
+                .clipped()
                 Color.clear.frame(width: geometry.compactActivityCameraGap)
                 HStack(spacing: 6) {
                     // The name widens both wings; the bar fills the side the
                     // percentage alone would leave as a band of black.
                     if NotchDownloadSupport.showsCompactName(in: geometry), let fraction = item?.fraction {
-                        NotchMeter(value: fraction, height: 4).padding(.leading, 4)
-                    } else {
-                        Spacer(minLength: 0)
+                        NotchMeter(value: fraction, height: 4).padding(.leading, max(0, 4 - cameraInsets.trailing))
                     }
                     if geometry.compactActivityWingWidth >= 36 {
                         if let fraction = item?.fraction {
                             Text(fraction, format: NotchDownloadSupport.percentFormat(l10n.language))
-                                .font(.system(size: NotchDownloadSupport.percentSize, weight: .medium))
-                                .monospacedDigit()
-                                .lineLimit(1).minimumScaleFactor(NotchDownloadSupport.percentMinimumScale)
+                                .font(Font(NotchCompactTypography.reading as CTFont))
+                                .lineLimit(1)
                                 .layoutPriority(1)
                         } else {
                             ProgressView().controlSize(.mini)
                         }
                     }
                 }
-                .padding(.trailing, geometry.compactActivityWingWidth >= 36
-                                    ? NotchDownloadSupport.percentInset(in: geometry) : 0)
-                .frame(width: geometry.compactActivityWingWidth, alignment: .trailing).clipped()
+                .padding(.trailing, geometry.compactActivityWingWidth >= 36 ? percentInset : 0)
+                .notchCompactWing(width: geometry.compactActivityWingWidth, cameraInset: cameraInsets.trailing,
+                                  leading: false, height: geometry.compactActivityContentHeight, alignment: .trailing,
+                                  center: geometry.compactActivityCenter)
+                .clipped()
             }
             .frame(height: geometry.compactActivityContentHeight)
             .padding(.horizontal, geometry.compactActivityHorizontalPadding)

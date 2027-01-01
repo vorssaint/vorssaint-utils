@@ -338,13 +338,14 @@ private struct NotchWatchSetupView: View {
 struct NotchWatchThumbnail: View {
     let image: CGImage
     let height: CGFloat
+    var width = NotchWatchSupport.thumbnailWidth
 
     var body: some View {
         // Whole, so a bar shows how far it has filled.
         Image(decorative: image, scale: 2)
             .resizable().interpolation(.medium).aspectRatio(contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-            .frame(width: NotchWatchSupport.thumbnailWidth, height: height)
+            .frame(width: width, height: height)
             .accessibilityHidden(true)
     }
 }
@@ -398,21 +399,39 @@ struct NotchWatchStrip: View {
     private var iconSize: CGFloat {
         NotchTimerSupport.stripAgentMarkSize(height: geometry.compactActivityContentHeight, working: 1)
     }
-    private var textSize: CGFloat { NotchTimerSupport.stripTextSize(height: geometry.compactActivityContentHeight) }
+    private var besidePhysicalCamera: Bool { geometry.isNotched && !geometry.compactActivityUsesFooter }
+    private var textFont: NSFont { NotchCompactTypography.watchFont(watch.headline) }
     private var iconInset: CGFloat { geometry.compactActivityEdgeInset(boxHeight: iconSize, radius: iconSize / 2) }
-    private var textInset: CGFloat { geometry.compactActivityEdgeInset(boxHeight: textSize * 0.72, radius: 0) }
+    private var readingInset: CGFloat {
+        Self.readingInset(in: geometry, font: textFont, thumbnail: watch.showsThumbnail && watch.preview != nil)
+    }
+
+    static func thumbnailHeight(in geometry: NotchGeometry) -> CGFloat {
+        max(8, geometry.compactActivityContentHeight - NotchLayout.compactEdgeGap * 2)
+    }
+
+    static func readingInset(in geometry: NotchGeometry, font: NSFont, thumbnail: Bool) -> CGFloat {
+        geometry.compactActivityEdgeInset(boxHeight: thumbnail ? thumbnailHeight(in: geometry) : font.capHeight,
+                                         radius: thumbnail ? 3 : 0)
+    }
 
     var body: some View {
         Button { service.openActivity(.watch) } label: {
             HStack(spacing: 0) {
                 NotchWatchEye(size: iconSize, hidden: watch.state == .hidden)
                     .padding(.leading, iconInset)
-                    .frame(width: geometry.compactActivityWingWidth, alignment: .leading)
+                    .notchCompactWing(width: geometry.compactActivityWingWidth,
+                                      cameraInset: geometry.compactActivityCameraInsets.leading, leading: true,
+                                      height: geometry.compactActivityContentHeight, alignment: .leading,
+                                      center: geometry.compactActivityCenter)
                     .opacity(geometry.compactActivityWingWidth >= 28 ? 1 : 0)
                 Color.clear.frame(width: geometry.compactActivityCameraGap)
                 reading
-                    .padding(.trailing, textInset)
-                    .frame(width: geometry.compactActivityWingWidth, alignment: .trailing)
+                    .padding(.trailing, readingInset)
+                    .notchCompactWing(width: geometry.compactActivityWingWidth,
+                                      cameraInset: geometry.compactActivityCameraInsets.trailing, leading: false,
+                                      height: geometry.compactActivityContentHeight, alignment: .trailing,
+                                      center: geometry.compactActivityCenter)
                     .clipped()
             }
             .frame(height: geometry.compactActivityContentHeight)
@@ -430,7 +449,14 @@ struct NotchWatchStrip: View {
         if geometry.compactActivityWingWidth < 36 {
             EmptyView()
         } else if watch.showsThumbnail, let preview = watch.preview {
-            NotchWatchThumbnail(image: preview, height: max(8, geometry.compactActivityContentHeight - 6))
+            let height = Self.thumbnailHeight(in: geometry)
+            let width = besidePhysicalCamera
+                ? min(NotchWatchSupport.thumbnailWidth,
+                      geometry.compactActivityWingWidth - geometry.compactActivityCameraInsets.trailing - readingInset)
+                : NotchWatchSupport.thumbnailWidth
+            if width >= 8 {
+                NotchWatchThumbnail(image: preview, height: height, width: width)
+            }
         } else if watch.headline.isEmpty {
             // A hidden window's slashed eye says enough until it is read.
             if watch.state != .hidden { ProgressView().controlSize(.mini) }
@@ -438,9 +464,10 @@ struct NotchWatchStrip: View {
             // A reading can change on every pass; rolling each change would
             // keep the closed island animating.
             Text(watch.headline)
-                .font(.system(size: textSize, weight: .medium)).monospacedDigit()
+                .font(Font(textFont as CTFont))
                 .foregroundStyle(Self.tint)
-                .lineLimit(1).minimumScaleFactor(0.7).truncationMode(.tail)
+                .lineLimit(1).truncationMode(.tail)
         }
     }
+
 }

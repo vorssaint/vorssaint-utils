@@ -180,6 +180,27 @@ enum NotchAgentSupport {
             ?? mostSpent { AgentLimitSupport.binding($0, now: now) }
     }
 
+    /// The resting ring or mark and its accompanying text are resolved together
+    /// so the closed island measures exactly the reading that its view draws.
+    struct RestingReadout {
+        let provider: AgentProvider
+        let text: String
+        let ring: (value: Double, used: Double)?
+
+        var markWidth: CGFloat { ring == nil ? 14 : 11 }
+    }
+
+    static func restingReadout(_ snapshot: AgentUsageSnapshot, display: NotchAgentLimitDisplay,
+                               focus: NotchAgentLimitFocus, now: Date) -> RestingReadout? {
+        if let limit = restingLimit(snapshot, focus: focus, now: now) {
+            let used = limit.window.usedFraction
+            let value = display == .used ? used : limit.window.remainingFraction
+            return RestingReadout(provider: limit.provider, text: AgentFormat.percent(value), ring: (value, used))
+        }
+        guard let provider = AgentProvider.allCases.first(where: snapshot.seen.contains) else { return nil }
+        return RestingReadout(provider: provider, text: AgentFormat.cost(snapshot, for: .today), ring: nil)
+    }
+
     static func showsLiveActivity(in defaults: UserDefaults = .standard) -> Bool {
         isEnabled(in: defaults) && (defaults.object(forKey: DefaultsKey.notchAgentsLiveActivity) as? Bool ?? true)
     }
@@ -224,24 +245,37 @@ enum NotchAgentSupport {
 
     // MARK: Strip
 
-    /// A wing is never narrower than the music strip's, nor wide enough to
-    /// crowd the menus beside the camera.
+    /// A simulated cutout retains the music strip's width range.
     static let stripWingRange: ClosedRange<CGFloat> = 44...80
     /// Air between the camera and what sits beside it.
     static let stripCameraGap: CGFloat = 6
 
-    static func stripTextSize(height: CGFloat) -> CGFloat { min(15, height - 7) }
+    static func stripMarkSize(working: Int, height: CGFloat) -> CGFloat {
+        let budget = height - NotchLayout.compactEdgeGap * 2
+        return min(working > 1 ? 11 : 14, max(8, budget - 4))
+    }
+
+    static func stripMarksWidth(working: Int, size: CGFloat) -> CGFloat {
+        guard working > 0 else { return 0 }
+        return CGFloat(working) * (size * 1.45 + 1) + CGFloat(working - 1)
+    }
 
     /// What the strip shows beside the camera while agents work: the reading
     /// the person chose, or the time elapsed while that one is unknown.
     static func stripReading(_ snapshot: AgentUsageSnapshot, readout: NotchAgentReadout,
                              display: NotchAgentLimitDisplay, focus: NotchAgentLimitFocus = .mostUsed,
                              now: Date) -> String {
+        stripReadout(snapshot, readout: readout, display: display, focus: focus, now: now).text
+    }
+
+    static func stripReadout(_ snapshot: AgentUsageSnapshot, readout: NotchAgentReadout,
+                             display: NotchAgentLimitDisplay, focus: NotchAgentLimitFocus, now: Date)
+        -> (text: String, showsLimit: Bool) {
         let live = snapshot.live
         func elapsed() -> String { AgentFormat.clock(now.timeIntervalSince(live.map(\.started).min() ?? now)) }
         switch readout {
         case .elapsed:
-            return elapsed()
+            return (elapsed(), false)
         case .tokens, .cost:
             let metered = live.filter { $0.provider != .cursor }
             let partial = metered.count != live.count
@@ -250,14 +284,14 @@ enum NotchAgentSupport {
             if readout == .tokens {
                 let tokens = metered.reduce(0) { $0 + $1.tokens.output }
                 let prefix = partial ? "≥ " : ""
-                return partial && tokens == 0 ? "—" : prefix + AgentFormat.tokens(tokens)
+                return (partial && tokens == 0 ? "—" : prefix + AgentFormat.tokens(tokens), false)
             }
             let cost = metered.reduce(0) { $0 + $1.cost }
-            return AgentFormat.cost(cost, partial: partial)
+            return (AgentFormat.cost(cost, partial: partial), false)
         case .limit:
             guard let provider = AgentProvider.allCases.first(where: { provider in live.contains { $0.provider == provider } }),
-                  let window = focusedLimit(snapshot.limits[provider], focus: focus, now: now) else { return elapsed() }
-            return AgentFormat.percent(display == .used ? window.usedFraction : window.remainingFraction)
+                  let window = focusedLimit(snapshot.limits[provider], focus: focus, now: now) else { return (elapsed(), false) }
+            return (AgentFormat.percent(display == .used ? window.usedFraction : window.remainingFraction), true)
         }
     }
 

@@ -39,7 +39,7 @@ struct NotchMirrorView: View {
         } else if geometry.floats {
             NotchCapsuleRestingView(service: service, size: size, displayGeometry: geometry)
         } else {
-            NotchRestingStrip(service: service, displayGeometry: geometry)
+            NotchRestingStrip(service: service, displayGeometry: mirror.strip)
         }
     }
 
