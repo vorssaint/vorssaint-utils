@@ -2599,6 +2599,33 @@ enum ScreenshotSupport {
         return CGPoint(x: dx * step, y: dy * step)
     }
 
+    /// Holding Control while choosing an area moves the pointer at this share
+    /// of the mouse's travel, for placing a corner precisely without the loupe.
+    static let slowPointerFactor: CGFloat = 0.25
+
+    /// The next pointer location in global AppKit coordinates (y grows up)
+    /// for a slowed pointer. Mouse deltas grow downward, hence the flipped y.
+    /// Like the arrow nudge, the pointer may cross onto a neighbouring
+    /// display; only when no display contains the target does it stop at the
+    /// edge of the one it is on, inside the [minX, maxX) x (minY, maxY] span
+    /// that NSMouseInRect counts.
+    static func slowedPointerLocation(from location: CGPoint,
+                                      deltaX: CGFloat,
+                                      deltaY: CGFloat,
+                                      factor: CGFloat,
+                                      screens: [CGRect]) -> CGPoint {
+        let target = CGPoint(x: location.x + deltaX * factor, y: location.y - deltaY * factor)
+        func contains(_ frame: CGRect, _ point: CGPoint) -> Bool {
+            point.x >= frame.minX && point.x < frame.maxX && point.y > frame.minY && point.y <= frame.maxY
+        }
+        if screens.contains(where: { contains($0, target) }) { return target }
+        guard let frame = screens.first(where: { contains($0, location) }) ?? screens.first else {
+            return location
+        }
+        return CGPoint(x: min(max(target.x, frame.minX), frame.maxX - 1),
+                       y: min(max(target.y, frame.minY + 1), frame.maxY))
+    }
+
     /// The square of source pixels a loupe magnifies. The two loupes centre on
     /// different things and therefore need opposite parities.
     ///

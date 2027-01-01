@@ -34,8 +34,9 @@ enum NotchCaptureKeyboardContract {
             let rawValue: Int
             static let keyDown = Self(rawValue: 1)
             static let keyUp = Self(rawValue: 2)
+            static let flagsChanged = Self(rawValue: 4)
         }
-        enum EventType { case keyDown, keyUp }
+        enum EventType { case keyDown, keyUp, flagsChanged }
         let window: NSPanel?
         let keyCode: UInt16
         var modifierFlags: ModifierFlags = []

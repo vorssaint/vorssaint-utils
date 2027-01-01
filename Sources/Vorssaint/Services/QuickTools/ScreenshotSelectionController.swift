@@ -145,6 +145,12 @@ final class ScreenshotSelectionController {
         }
     }
     fileprivate var currentPointerLocation: CGPoint?
+    /// Where the Control-slowed pointer is, in global AppKit coordinates,
+    /// while the mouse is decoupled from it; nil at normal speed.
+    private var slowPointerLocation: CGPoint?
+    /// Several overlays can receive the same hover event; each event moves
+    /// the slowed pointer once.
+    private var lastSlowedEventTime: TimeInterval?
 
     /// The last confirmed region, per display, so R repeats it instantly.
     private static var lastRegion: (displayID: CGDirectDisplayID, viewRect: CGRect)?
@@ -418,8 +424,12 @@ final class ScreenshotSelectionController {
     // MARK: - Keyboard
 
     private func installKeyMonitor() {
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
             guard let self else { return event }
+            if event.type == .flagsChanged {
+                if !event.modifierFlags.contains(.control) { self.stopSlowPointer() }
+                return event
+            }
             let inNotch = self.screenCaptureOptions?.controlsInNotch == true
                 && event.window === NotchService.shared.presentationWindow
             guard event.window is ScreenshotOverlayPanel || inNotch else { return event }
@@ -573,8 +583,6 @@ final class ScreenshotSelectionController {
     /// a held button would resize the selection behind the person's back.
     /// The pointer may cross onto a neighbouring display; only when no
     /// display contains the target does it stop at the current edge.
-    /// Warping generates no mouse event, so the overlays are refreshed by
-    /// hand with the position just warped to.
     private func nudgePointer(keyCode: Int, fast: Bool) {
         guard loupeAcceptsKeyboardActions else { return }
         var dx: CGFloat = 0
@@ -602,10 +610,60 @@ final class ScreenshotSelectionController {
                 x: min(max(target.x, frame.minX), frame.maxX - pixel),
                 y: min(max(target.y, frame.minY + pixel), frame.maxY))
         }
+        warpPointer(to: target)
+    }
+
+    /// Warping generates no mouse event, so the overlays are refreshed by
+    /// hand with the position just warped to.
+    private func warpPointer(to target: CGPoint) {
         currentPointerLocation = target
         let mainHeight = NSScreen.withMenuBar?.frame.height ?? 0
         CGWarpMouseCursorPosition(CGPoint(x: target.x, y: mainHeight - target.y))
         panels.forEach { $0.overlayView.refreshPointerState(mouseLocation: target) }
+    }
+
+    /// Holding Control slows the pointer to a share of the mouse's travel.
+    /// The mouse is decoupled from the pointer so that macOS stops moving it,
+    /// and each event's delta moves it by hand instead. Returns the slowed
+    /// global location, or nil when the pointer moves at normal speed. The
+    /// modifier is read from both the event and the global keyboard state,
+    /// since a hover event can arrive without it while another app is active.
+    fileprivate func slowPointer(for event: NSEvent) -> CGPoint? {
+        let controlHeld = event.modifierFlags.contains(.control)
+            || NSEvent.modifierFlags.contains(.control)
+        guard acceptsCaptureInput, controlHeld else {
+            stopSlowPointer()
+            return nil
+        }
+        if let location = slowPointerLocation, lastSlowedEventTime == event.timestamp { return location }
+        lastSlowedEventTime = event.timestamp
+        guard let location = slowPointerLocation else {
+            // The event that starts slow mode already moved the pointer at
+            // full speed; slowing begins with the next one.
+            let start = NSEvent.mouseLocation
+            slowPointerLocation = start
+            CGAssociateMouseAndMouseCursorPosition(0)
+            warpPointer(to: start)
+            return start
+        }
+        let target = ScreenshotSupport.slowedPointerLocation(
+            from: location,
+            deltaX: event.deltaX,
+            deltaY: event.deltaY,
+            factor: ScreenshotSupport.slowPointerFactor,
+            screens: NSScreen.screens.map(\.frame))
+        slowPointerLocation = target
+        warpPointer(to: target)
+        return target
+    }
+
+    /// Couples the mouse back to the pointer. Every way a session ends goes
+    /// through here, since a decoupled mouse would leave the pointer frozen
+    /// for the whole system.
+    private func stopSlowPointer() {
+        guard slowPointerLocation != nil else { return }
+        slowPointerLocation = nil
+        CGAssociateMouseAndMouseCursorPosition(1)
     }
 
     private func panelUnderMouse() -> ScreenshotOverlayPanel? {
@@ -857,6 +915,7 @@ final class ScreenshotSelectionController {
     }
 
     deinit {
+        if slowPointerLocation != nil { CGAssociateMouseAndMouseCursorPosition(1) }
         // A session that goes away without ending would otherwise leave the
         // screen marked as taken and every capture feature dead until the app
         // is restarted. The wrong flag is always the one that lets a capture
@@ -870,6 +929,7 @@ final class ScreenshotSelectionController {
     private func finish(_ outcome: Outcome) {
         guard !finished else { return }
         finished = true
+        stopSlowPointer()
         Self.isSessionOnScreen = false
         if Self.activeSession === self { Self.activeSession = nil }
         screenCaptureOptions?.onSelectionChange = nil
@@ -1189,7 +1249,7 @@ private final class ScreenshotOverlayView: NSView {
         let width = min(screenCaptureOptions == nil ? 680 : 620,
                         max(280, bounds.width - 32))
         let height: CGFloat = screenCaptureOptions != nil
-            ? (screenCaptureOptions?.showsCaptureMenu == false ? 82 : 146)
+            ? (screenCaptureOptions?.showsCaptureMenu == false ? 92 : 156)
             : 72
         guideHost.frame = CGRect(x: bounds.midX - width / 2,
                                  y: bounds.maxY - height - 32,
@@ -1283,6 +1343,8 @@ private final class ScreenshotOverlayView: NSView {
     override func mouseMoved(with event: NSEvent) {
         pointerHasMoved = true
         controller?.currentPointerLocation = nil
+        // A slowed pointer is warped, and the warp refreshes every overlay.
+        if controller?.slowPointer(for: event) != nil { return }
         let point = convert(event.locationInWindow, from: nil)
         updatePointerHover(point)
         refreshFullScreenControlVisibility()
@@ -1331,6 +1393,13 @@ private final class ScreenshotOverlayView: NSView {
             isContinuous: event.hasPreciseScrollingDeltas)
     }
 
+    /// The Control-slowed pointer in this view's coordinates. A drag keeps
+    /// reporting to the view it started in, so the point may lie outside it.
+    private func slowedPoint(for event: NSEvent) -> CGPoint? {
+        guard let panel, let global = controller?.slowPointer(for: event) else { return nil }
+        return CGPoint(x: global.x - panel.screenFrame.minX, y: panel.screenFrame.maxY - global.y)
+    }
+
     override func mouseDown(with event: NSEvent) {
         guard acceptsPointerInput else { return }
         controller?.currentPointerLocation = nil
@@ -1347,7 +1416,7 @@ private final class ScreenshotOverlayView: NSView {
     override func mouseDragged(with event: NSEvent) {
         guard acceptsPointerInput, let controller, let origin = dragOrigin else { return }
         controller.currentPointerLocation = nil
-        let point = convert(event.locationInWindow, from: nil)
+        let point = slowedPoint(for: event) ?? convert(event.locationInWindow, from: nil)
         pointerIsInside = true
         hoverPoint = point
         if controller.isPickingColor {
@@ -1375,7 +1444,7 @@ private final class ScreenshotOverlayView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         guard acceptsPointerInput, let controller, let panel else { return }
-        let point = convert(event.locationInWindow, from: nil)
+        let point = slowedPoint(for: event) ?? convert(event.locationInWindow, from: nil)
         guard let origin = dragOrigin else { return }
         dragOrigin = nil
         controller.spaceIsDown = false
@@ -1965,8 +2034,8 @@ private struct CaptureGuideView: View {
                 Text(subtitle)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             Spacer(minLength: 8)
             HStack(spacing: 7) {
@@ -1979,6 +2048,7 @@ private struct CaptureGuideView: View {
                 }
                 CaptureKeyHint(key: loupeEnabled ? "Z on" : "Z",
                                icon: "plus.magnifyingglass")
+                CaptureKeyHint(key: "⌃", icon: "tortoise")
                 if loupeEnabled {
                     CaptureKeyHint(key: "C", icon: "doc.on.doc")
                 }
@@ -2077,6 +2147,7 @@ private struct UnifiedCaptureGuideContent: View {
                 }
                 CaptureKeyHint(key: loupeEnabled ? "Z on" : "Z",
                                icon: "plus.magnifyingglass")
+                CaptureKeyHint(key: "⌃", icon: "tortoise")
                 if loupeEnabled {
                     CaptureKeyHint(key: "C", icon: "doc.on.doc")
                 }
@@ -2085,12 +2156,13 @@ private struct UnifiedCaptureGuideContent: View {
                 }
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .frame(minHeight: 30)
         .background(CaptureChromeBackdrop(material: .ultraThinMaterial,
-                                          shape: Capsule(style: .continuous)))
+                                          shape: RoundedRectangle(cornerRadius: 15, style: .continuous)))
         .overlay {
-            Capsule(style: .continuous)
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
         }
         .shadow(color: .black.opacity(0.16), radius: 10, y: 4)

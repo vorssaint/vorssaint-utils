@@ -2993,6 +2993,7 @@ def main():
           + "static func isNudgeKey(_ event: NSEvent) -> Bool { false }\n"
           + "func toggleScrollingCapture() {}\nfunc toggleLoupe() {}\nfunc copyLoupeColor() {}\n"
           + "func nudgePointer(keyCode: Int, fast: Bool) {}\nfunc attach() { installKeyMonitor() }\n"
+          + "func stopSlowPointer() {}\n"
           + declaration(selection, "    private static func isRepeatRegionKey(")
           + declaration(selection, "    private static func matchesShortcutKey(")
           + declaration(selection, "    private func confirmSelectionWithKeyboard()")
@@ -3555,7 +3556,8 @@ def main():
                         "    private func positionPanel(").replace("private func", "func", 1)
           + "}\nextension PointerDisplayLookupContract.Chooser {\n"
           + "".join(declaration(selection, prefix).replace("private func", "func", 1)
-                    for prefix in ["    private func nudgePointer(", "    private func panelUnderMouse()"])
+                    for prefix in ["    private func nudgePointer(", "    private func warpPointer(",
+                                   "    private func panelUnderMouse()"])
           + "}\nextension PointerDisplayLookupContract.Dock {\n"
           + declaration(dock, "    func endWindowDrag(")
           + "}\n")
