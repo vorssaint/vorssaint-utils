@@ -332,12 +332,15 @@ enum BrightnessSupport {
         return !rememberedPaths.contains(pathKey)
     }
 
-    /// Recheck a remembered write-only brightness path once after waking or
-    /// changing displays while speaker discovery is running.
+    /// Recheck a remembered write-only brightness path once after launch, a
+    /// wake or a display change. One failed read, such as an HDMI link still
+    /// renegotiating after a wake, would otherwise keep a monitor that answers
+    /// on the write-only route for good, without its reading or the choices
+    /// of a readable monitor.
     static func shouldProbeLuminance(pathKey: String?, writeOnlyPaths: Set<String>,
-                                     probesAudio: Bool, recheckedPaths: Set<String>) -> Bool {
+                                     recheckedPaths: Set<String>) -> Bool {
         guard let pathKey, writeOnlyPaths.contains(pathKey) else { return true }
-        return probesAudio && !recheckedPaths.contains(pathKey)
+        return !recheckedPaths.contains(pathKey)
     }
 
     /// Whether a preference sync has to force a scan for the speaker setting:
@@ -352,11 +355,11 @@ enum BrightnessSupport {
     /// How long to wait before reading a monitor again after a brightness
     /// read failed, or nil when its write-only answer stands. A monitor that
     /// answered earlier this session can still be renegotiating its link
-    /// after a wake or a dropout, and one failed read would hide its speakers
-    /// until the next wake. `attempt` counts from 1.
-    static func ddcRetryDelay(attempt: Int, probesAudio: Bool,
-                              repliedThisSession: Bool) -> TimeInterval? {
-        guard probesAudio, repliedThisSession,
+    /// after a wake or a dropout, and one failed read would hide its reading
+    /// and speakers until the next wake, with or without speaker volume. A
+    /// monitor that never answered is not read again. `attempt` counts from 1.
+    static func ddcRetryDelay(attempt: Int, repliedThisSession: Bool) -> TimeInterval? {
+        guard repliedThisSession,
               attempt >= 1, attempt <= ddcRetryDelays.count else { return nil }
         return ddcRetryDelays[attempt - 1]
     }

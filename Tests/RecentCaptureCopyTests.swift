@@ -14,7 +14,7 @@ extension ScreenshotClipboardTests {
     }
 
     enum AppFeature {
-        case screenshot
+        case screenshot, screenRecorder
         static var available = true
         var isAvailable: Bool { Self.available }
     }
@@ -54,6 +54,16 @@ extension ScreenshotClipboardTests {
             store = RecentCaptureStore(directoryURL: url)
         }
         func refreshPanelLayout() {}
+        /// The history keeps one panel between openings. Never show it here.
+        final class Panel: NSPanel {
+            override func orderFrontRegardless() {}
+            override func makeKey() {}
+        }
+        private lazy var panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                       backing: .buffered, defer: true)
+        func ensurePanel() -> NSPanel { panel }
+        func position(_ panel: NSPanel, over anchor: NSWindow?) {}
+        func installPanelMonitors(for panel: NSPanel) {}
     }
 
     private static func wait(_ seconds: TimeInterval = 3, until done: () -> Bool) -> Bool {
@@ -201,6 +211,13 @@ extension ScreenshotClipboardTests {
                          && decoded(.tiff)?.pixelsWide == 32 && decoded(.png)?.size.width == 32
                          && contents.string(forType: .fileURL) == nil && files() == kept,
                          "retry after a stale count succeeds with 1x image-only output")
+            replaceClipboard("copied while the history was closed")
+            _ = NSApplication.shared
+            history.showHistoryWindow()
+            suite.expect(ready(history), "opening the history again prepares Copy")
+            history.copy(second)
+            suite.expect(ready(history) && decoded(.png)?.pixelsWide == 32,
+                         "the first Copy works after something else was copied")
             // Deliver the first job after the newer one, even though the
             // production history queue ordinarily runs the two in order.
             let delayed = history.queue

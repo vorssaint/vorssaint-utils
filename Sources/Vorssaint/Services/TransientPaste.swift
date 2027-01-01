@@ -18,9 +18,13 @@ final class TransientPaste {
     private var restoreWork: DispatchWorkItem?
     private var isPerforming = false
     private let historyRestores = DispatchGroup()
+    /// Opening and closing a panel can keep the main thread busy for a moment.
+    /// A pick waits that out. The copy count, the app in front and the layout
+    /// are checked after the wait, so a late answer can't paste elsewhere.
+    private static let historyPatience: TimeInterval = 1
     private static let historyGate = MainThreadGate(
         schedule: MainThreadGate.runLoopScheduler,
-        limits: .init(start: 0.05, startAfterStall: 0.01, run: 0.05)
+        limits: .init(start: historyPatience, startAfterStall: historyPatience, run: historyPatience)
     )
 
     /// A history pick never takes over another paste's pending restore. Wait
@@ -103,7 +107,7 @@ final class TransientPaste {
             completion(false)
             return
         }
-        let deadline = DispatchTime.now() + 0.15
+        let deadline = DispatchTime.now() + historyPatience
         GeneralPasteboardAccess.shared.async({
             let board = NSPasteboard.general
             guard request.isValid, DispatchTime.now() < deadline,

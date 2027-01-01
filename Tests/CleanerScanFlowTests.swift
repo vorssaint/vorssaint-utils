@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Combine
 import Foundation
+
+extension Publisher where Failure == Never {
+    /// Delivers on the manual queue, as the scheduler does on the main one.
+    func sinkOnQueue(_ body: @escaping (Output) -> Void) -> AnyCancellable {
+        sink { value in CleanerScanFlowTests.Queue.async { body(value) } }
+    }
+}
 
 /// Production scan and cleanup run on a manual queue with temporary
 /// libraries and recorded cleanup actions.
@@ -35,10 +43,27 @@ enum CleanerScanFlowTests {
             while !pending.isEmpty { pending.removeFirst()() }
         }
     }
+    class ScheduleState {
+        var isEnabled = true
+        var runObserver: (token: UUID, subscription: AnyCancellable)? {
+            didSet { CleanerScheduler.shared.isRunning = runObserver != nil }
+        }
+        var finished: [(freed: Int64, failed: Int)] = []
+        var retries = 0
+        func schedule(at date: Date) { retries += 1 }
+        func scheduleNext() {}
+        func stop() { runObserver = nil }
+        func finishRun(freed: Int64, failed: Int) {
+            runObserver = nil
+            Scanner.shared.reset()
+            finished.append((freed, failed))
+        }
+    }
     class ScannerState {
         typealias DispatchQueue = Queue
-        var phase: Phase = .idle
+        @Published var phase: Phase = .idle
         var items: [Item] = []
+        var selectedCount: Int { items.filter(\.include).count }
         var scanningCategory: CleanerSupport.Category?
         var scanToken = UUID()
         var scanHost: UUID?
@@ -47,6 +72,7 @@ enum CleanerScanFlowTests {
         var scanCancellation: CleanerSupport.ScanCancellation?
         static var scanned: [CleanerSupport.Category] = []
         static var onScan: ((CleanerSupport.Category) -> Void)?
+        static var recommendsTrash = false
         static var fixtureApps: Set<String>?
         static var fixturePlugins: Set<String>?
         static var appReads = 0
@@ -69,7 +95,7 @@ enum CleanerScanFlowTests {
             scanned.append(category)
             onScan?(category)
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            return [Item(url: url, category: category, detail: "")]
+            return [Item(url: url, category: category, detail: "", recommended: recommendsTrash && category == .trash)]
         }
         static func installedBundleIDs() -> Set<String> {
             appReads += 1
@@ -289,7 +315,91 @@ enum CleanerScanFlowTests {
                      "the current cleanup reports its own failure after an earlier success arrives late")
     }
 
+    private static func checkScheduledPass(_ suite: TestSuite) {
+        let cleaner = Scanner.shared
+        let page = UUID()
+        func show(_ visible: Bool) {
+            cleaner.presentations.update(page, visible: visible, dismissSuccess: cleaner.endHostedSession)
+        }
+        defer {
+            Queue.pending = []
+            Scanner.onScan = nil
+            Scanner.actions = []
+            Scanner.recommendsTrash = false
+            Scanner.scanned = []
+            show(false)
+            cleaner.reset()
+        }
+        Scanner.recommendsTrash = true
+        func pass(_ prepare: () -> Void = {}) -> Schedule {
+            Queue.pending = []
+            Scanner.onScan = nil
+            Scanner.actions = []
+            show(false)
+            cleaner.reset()
+            prepare()
+            let schedule = Schedule()
+            schedule.runAutomaticCleanup()
+            Queue.drain()
+            return schedule
+        }
+
+        var schedule = pass()
+        suite.expect(schedule.finished.count == 1 && schedule.retries == 0
+                        && Scanner.actions == [.emptyTrash] && cleaner.phase == .idle,
+                     "a scheduled pass nobody watches scans, cleans and leaves the cleaner idle")
+        schedule = pass { show(true) }
+        suite.expect(schedule.finished.count == 1 && schedule.retries == 0
+                        && Scanner.actions == [.emptyTrash] && cleaner.phase == .idle,
+                     "a page left open on its start screen does not hold back the schedule")
+        schedule = pass { Scanner.onScan = { if $0 == .caches { show(true) } } }
+        suite.expect(schedule.finished.isEmpty && schedule.retries == 1
+                        && Scanner.actions.isEmpty && cleaner.phase == .results,
+                     "a view that opens during the pass gets its results to review")
+        schedule = pass {
+            show(true)
+            Scanner.onScan = { if $0 == .caches { show(false); show(true) } }
+        }
+        suite.expect(schedule.finished.isEmpty && schedule.retries == 1
+                        && Scanner.actions.isEmpty && cleaner.phase == .results,
+                     "reopening the same page during a scheduled scan takes over the review")
+        let panel = UUID()
+        schedule = pass {
+            show(true)
+            Scanner.onScan = { if $0 == .caches {
+                cleaner.presentations.update(panel, visible: true, dismissSuccess: cleaner.endHostedSession)
+            } }
+        }
+        suite.expect(schedule.finished.isEmpty && schedule.retries == 1
+                        && Scanner.actions.isEmpty && cleaner.phase == .results,
+                     "a second viewer gets the review even if the first page was already open")
+        cleaner.presentations.update(panel, visible: false, dismissSuccess: cleaner.endHostedSession)
+        schedule = pass {
+            show(true)
+            Scanner.onScan = { if $0 == .caches { show(true) } }
+        }
+        suite.expect(schedule.finished.count == 1 && Scanner.actions == [.emptyTrash],
+                     "repeated visibility notifications for a stationary page do not interrupt the schedule")
+        schedule = pass {
+            show(true)
+            // The Trash row arrives before the last category is scanned.
+            Scanner.onScan = { if $0 == .deviceBackups { Queue.async {
+                if let item = cleaner.items.first(where: { $0.recommended }) { cleaner.setInclude(false, for: item.id) }
+            } } }
+        }
+        suite.expect(schedule.finished.isEmpty && schedule.retries == 1 && Scanner.actions.isEmpty,
+                     "a choice made in the open page still takes the pass over")
+        schedule = pass {
+            cleaner.scan(attended: true)
+            Queue.drain()
+        }
+        suite.expect(schedule.finished.isEmpty && schedule.retries == 1
+                        && Scanner.actions.isEmpty && cleaner.phase == .results,
+                     "results under review, seen or not, still come before the schedule")
+    }
+
     static func run(_ suite: TestSuite) {
+        checkScheduledPass(suite)
         let cleaner = Scanner.shared
         let all = CleanerSupport.Category.allCases
         defer {

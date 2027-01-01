@@ -88,11 +88,25 @@ enum MouseNavigationSupport {
         return first.isUppercase
     }
 
+    /// Only an explicit enabled state authorizes a keyboard fallback.
+    /// Treat an absent state like a disabled item for the unique AX press.
+    struct MenuMatches<Item> {
+        private(set) var enabled: Item?
+        private(set) var unconfirmed: [Item] = []
+
+        mutating func record(_ item: Item, enabled state: Bool?) {
+            if state == true {
+                if enabled == nil { enabled = item }
+            } else {
+                unconfirmed.append(item)
+            }
+        }
+    }
+
     /// The menu item to press for Back or Forward, the shortcut it carries,
     /// and whether it read enabled. For each shortcut the command may sit on,
     /// most likely first, `enabled` holds the first item found carrying it
-    /// that read enabled, and `disabled` every item carrying it that read
-    /// disabled.
+    /// that read enabled, and `disabled` every other match.
     ///
     /// What a menu reports can trail the app: right after Forward, Finder and
     /// Safari still report Back as disabled for up to about a second, while
@@ -226,6 +240,19 @@ enum MouseNavigationSupport {
         }
     }
 
+    /// A sheet can replace the focused element without changing the window number.
+    struct Focus<Element: AnyObject> {
+        let element: Element
+        let windowID: UInt32?
+        let panel: FilePanel?
+
+        func stillTargetsMenu(_ current: Self?, receiver: UInt32?) -> Bool {
+            guard let windowID, windowID > 0, windowID == receiver, panel == nil,
+                  let current, current.windowID == windowID, current.panel == nil else { return false }
+            return CFEqual(element, current.element)
+        }
+    }
+
     enum Route: Equatable {
         case native
         case menu
@@ -241,6 +268,15 @@ enum MouseNavigationSupport {
         func stillTargets(_ focus: FilePanel?, frontPID: pid_t?, receiver: UInt32?, owner: pid_t?) -> Bool {
             guard case .panel(let panel) = self, panel == focus else { return false }
             return panel.accepts(frontPID: frontPID, receiver: receiver, owner: owner)
+        }
+
+        static let menuLifetime: TimeInterval = 2
+
+        /// A large menu can take over a second to build. Allow that work
+        /// within a hard deadline, without extending the queue wait limit.
+        func isCurrent(age: TimeInterval, searched: TimeInterval) -> Bool {
+            guard self == .menu else { return age < 0.25 }
+            return age < Self.menuLifetime && age - max(searched, 0) < 0.75
         }
     }
 

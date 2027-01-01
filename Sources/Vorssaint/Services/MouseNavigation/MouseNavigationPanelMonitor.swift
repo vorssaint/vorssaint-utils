@@ -101,18 +101,20 @@ final class MouseNavigationPanelMonitor {
     }
 
     /// A failed read is distinct from a normal window without an identifier.
-    struct Focus {
-        let element: AXUIElement
-        let windowID: CGWindowID?
-        let panel: Panel?
-    }
+    typealias Focus = MouseNavigationSupport.Focus<AXUIElement>
 
-    func verify(_ pid: pid_t, then completion: @escaping (Focus?) -> Void) {
+    /// The click asking is already swallowed. A focus change in the same app
+    /// while the answer is on its way asks once more instead of losing it.
+    func verify(_ pid: pid_t, asksAgain: Bool = true, then completion: @escaping (Focus?) -> Void) {
         let token = revision
         queue.async { [weak self] in
             let result = Self.read(pid)
             DispatchQueue.main.async { [weak self] in
-                guard let self, token == self.revision else { return }
+                guard let self else { return }
+                guard token == self.revision else {
+                    if asksAgain, pid == self.watchedPID { self.verify(pid, asksAgain: false, then: completion) }
+                    return
+                }
                 self.panel = result?.panel
                 self.readFailed = result == nil
                 completion(result)

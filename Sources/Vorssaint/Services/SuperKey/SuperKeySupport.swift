@@ -69,7 +69,7 @@ enum SuperKeySoloAction: String, CaseIterable, Identifiable {
 
 /// One entry of the keyboard's key mapping table: a source key that arrives as
 /// a destination key, both written as HID usage values.
-struct SuperKeyMapping: Equatable {
+struct SuperKeyMapping: Equatable, Codable {
     let source: UInt64
     let destination: UInt64
 }

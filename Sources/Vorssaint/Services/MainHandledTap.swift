@@ -17,7 +17,8 @@ import Foundation
 /// main thread through `MainThreadGate`, so the handler still runs there, one
 /// event at a time, and its answer is used whenever it arrives in time. When
 /// the main thread does not take the event in time, the event goes on
-/// untouched; while the main thread stays behind, later events go on at once.
+/// untouched unless a tap supplies its own local timeout policy. While the
+/// main thread stays behind, later events are answered at once.
 /// Once it catches up, every tap that missed an event is told so with the same
 /// notice the window server sends for a tap it switched off, which is where
 /// each handler already drops what it was tracking.
@@ -26,6 +27,12 @@ import Foundation
 /// `create` for `CGEvent.tapCreate`, `serve` for adding the source to the main
 /// run loop, `retire` for removing the source and invalidating the port.
 enum MainHandledTap {
+    /// Confined to the relay thread. Never wait for the UI in either method.
+    protocol StallPolicy: AnyObject {
+        func suppress(_ type: CGEventType, event: CGEvent) -> Bool
+        func reset()
+    }
+
     /// A tap callback as the handlers see it. The proxy is nil for notices
     /// and must only be used through `post(_:through:)`.
     typealias Callback = (
@@ -39,12 +46,14 @@ enum MainHandledTap {
     final class Link {
         let callback: Callback
         let userInfo: UnsafeMutableRawPointer?
+        let stallPolicy: StallPolicy?
         private let lock = NSLock()
         private var retired = false
 
-        init(callback: @escaping Callback, userInfo: UnsafeMutableRawPointer?) {
+        init(callback: @escaping Callback, userInfo: UnsafeMutableRawPointer?, stallPolicy: StallPolicy? = nil) {
             self.callback = callback
             self.userInfo = userInfo
+            self.stallPolicy = stallPolicy
         }
 
         var isRetired: Bool { lock.withLock { retired } }
@@ -84,6 +93,7 @@ enum MainHandledTap {
             guard !link.isRetired else { return Unmanaged.passUnretained(event) }
 
             if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                link.stallPolicy?.reset()
                 // Nothing waits for the answer to a notice, and the proxy is
                 // gone by the time the main thread reads it.
                 schedule {
@@ -121,10 +131,13 @@ enum MainHandledTap {
             }
             switch outcome {
             case .completed(let verdict):
+                link.stallPolicy?.reset()
                 return verdict
             case .skipped:
+                if !link.isRetired, link.stallPolicy?.suppress(type, event: event) == true { return nil }
                 return Unmanaged.passUnretained(event)
             case .overran:
+                if !link.isRetired, let untouched, link.stallPolicy?.suppress(type, event: untouched) == true { return nil }
                 guard let untouched else { return Unmanaged.passUnretained(event) }
                 return Unmanaged.passRetained(untouched)
             }
@@ -186,11 +199,12 @@ enum MainHandledTap {
                        eventsOfInterest mask: CGEventMask,
                        callback: @escaping Callback,
                        userInfo: UnsafeMutableRawPointer?,
+                       stallPolicy: StallPolicy? = nil,
                        makePort: PortFactory = {
                            CGEvent.tapCreate(tap: $0, place: $1, options: $2,
                                              eventsOfInterest: $3, callback: $4, userInfo: $5)
                        }) -> CFMachPort? {
-        let link = Link(callback: callback, userInfo: userInfo)
+        let link = Link(callback: callback, userInfo: userInfo, stallPolicy: stallPolicy)
         let retained = Unmanaged.passRetained(link)
         guard let port = makePort(
             location,
