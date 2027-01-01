@@ -619,6 +619,11 @@ extension Strings {
         shelfActionOpen: "開く",
         shelfActionOpenWith: "このアプリケーションで開く",
         shelfActionShare: "共有",
+        shelfAirDropDropHere: "ドロップで送信",
+        shelfAirDropHelp: "ここにファイルをドロップするとAirDropで送信します。クリックするとシェルフのファイルを送信します。",
+        shelfAirDropToggle: "シェルフの横にAirDropボックスを表示",
+        shelfAirDropCaption: "ボックスにドロップしたファイルはそのままAirDropに送られ、受け取る相手を選べます。シェルフには残りません。",
+        shelfAirDropUnavailable: "AirDropを利用できません。コントロールセンターでオンにしてください。",
         shelfActionPin: "固定",
         shelfActionUnpin: "固定を解除",
 

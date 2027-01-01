@@ -619,6 +619,11 @@ extension Strings {
         shelfActionOpen: "Apri",
         shelfActionOpenWith: "Apri con",
         shelfActionShare: "Condividi",
+        shelfAirDropDropHere: "Rilascia per inviare",
+        shelfAirDropHelp: "Rilascia qui i file per inviarli con AirDrop. Fai clic per inviare i file del ripiano.",
+        shelfAirDropToggle: "Mostra un riquadro AirDrop accanto al ripiano",
+        shelfAirDropCaption: "I file rilasciati sul riquadro vanno direttamente ad AirDrop, dove scegli chi li riceve. Non vengono tenuti nel ripiano.",
+        shelfAirDropUnavailable: "AirDrop non è disponibile. Attivalo in Centro di Controllo.",
         shelfActionPin: "Fissa",
         shelfActionUnpin: "Rimuovi fissaggio",
 

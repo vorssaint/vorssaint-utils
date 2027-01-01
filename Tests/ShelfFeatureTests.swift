@@ -18,6 +18,58 @@ enum ShelfFeatureTests {
             suite.expect(actual == expected, "\(label): got \(actual), expected \(expected)",
                          file: file, line: line)
         }
+        // MARK: Shelf AirDrop target
+
+        do {
+            suite.expect(ShelfAirDropSupport.dropOperation(sourceMask: [.copy, .move, .generic], hasFiles: true) == .copy,
+                   "files dragged from the Finder onto AirDrop are copied, never moved")
+            suite.expect(ShelfAirDropSupport.dropOperation(sourceMask: .move, hasFiles: true) == .move,
+                   "the shelf's own tiles, which offer only a move, can still be dropped on AirDrop")
+            suite.expect(ShelfAirDropSupport.dropOperation(sourceMask: .every, hasFiles: false) == [],
+                   "text, links and loose images cannot travel by AirDrop and are refused")
+            suite.expect(ShelfAirDropSupport.dropOperation(sourceMask: .link, hasFiles: true) == [],
+                   "a source that only offers a link is refused")
+
+            let a = URL(fileURLWithPath: "/tmp/a.pdf")
+            let b = URL(fileURLWithPath: "/tmp/b.png")
+            let web = URL(string: "https://example.com/c.zip")!
+            suite.expect(ShelfAirDropSupport.sendableFiles([a, web, b, URL(fileURLWithPath: "/tmp/./a.pdf")]) == [a, b],
+                   "an AirDrop send carries each file once, in order, and leaves web links out")
+            suite.expect(ShelfAirDropSupport.sendableFiles([web]).isEmpty,
+                   "nothing is sent when no file is left")
+
+            let island = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1440, height: 900), safeAreaTop: 32, cameraWidth: 180)
+            let size = island.expandedSize(module: .files)
+            let three: [NotchFileDropDestination] = [.shelf, .media, .airDrop]
+            let columns = three.compactMap { NotchFileToolsSupport.dropArea(for: $0, among: three, in: island, size: size) }
+            let content = island.contentSize(for: size)
+            suite.expect(columns.count == 3 && columns[0].maxX + NotchFileToolsSupport.dropSpacing == columns[1].minX
+                    && abs(columns[2].maxX - columns[0].minX - content.width) < 0.001
+                    && columns.allSatisfy { $0.width == columns[0].width },
+                   "the island's drop destinations split its page into equal columns")
+            suite.expect(NotchFileToolsSupport.dropArea(for: .media, among: [.shelf, .media], in: island, size: size)
+                    == NotchFileToolsSupport.mediaDropArea(in: island, size: size),
+                   "the media column is unchanged when AirDrop is not offered")
+            suite.expect(NotchFileToolsSupport.dropDestination(
+                    at: CGPoint(x: columns[0].maxX + NotchFileToolsSupport.dropSpacing / 2, y: columns[0].midY),
+                    among: three, in: island, size: size) == nil,
+                   "the gap between two columns belongs to neither")
+
+            let screen = NSRect(x: 0, y: 0, width: 1440, height: 875)
+            let box = NSSize(width: 112, height: 112)
+            let shelf = NSRect(x: 600, y: 500, width: 304, height: 280)
+            suite.expect(ShelfAirDropSupport.boxOrigin(beside: shelf, boxSize: box, screen: screen)
+                    == NSPoint(x: shelf.maxX + ShelfAirDropSupport.boxGap, y: shelf.maxY - box.height),
+                   "the AirDrop box sits to the right of the shelf, top edges aligned")
+            let atRightEdge = NSRect(x: 1440 - 304 - 8, y: 500, width: 304, height: 280)
+            suite.expect(ShelfAirDropSupport.boxOrigin(beside: atRightEdge, boxSize: box, screen: screen).x
+                    == atRightEdge.minX - ShelfAirDropSupport.boxGap - box.width,
+                   "a shelf against the right edge of the screen gets the box on its left")
+            let short = NSRect(x: 600, y: 0, width: 304, height: 60)
+            suite.expect(ShelfAirDropSupport.boxOrigin(beside: short, boxSize: box, screen: screen).y == 0,
+                   "the AirDrop box never drops below the bottom of the screen")
+        }
+
         // MARK: Shelf shortcut Finder selection
 
         do {

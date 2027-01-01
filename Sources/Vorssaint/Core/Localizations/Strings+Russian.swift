@@ -620,6 +620,11 @@ extension Strings {
         shelfActionOpen: "Открыть",
         shelfActionOpenWith: "Открыть с помощью",
         shelfActionShare: "Поделиться",
+        shelfAirDropDropHere: "Отпустите для отправки",
+        shelfAirDropHelp: "Перетащите сюда файлы, чтобы отправить их по AirDrop. Нажмите, чтобы отправить файлы с полки.",
+        shelfAirDropToggle: "Показывать окно AirDrop рядом с полкой",
+        shelfAirDropCaption: "Файлы, перетащенные в окно, сразу отправляются в AirDrop, где вы выбираете получателя. На полке они не сохраняются.",
+        shelfAirDropUnavailable: "AirDrop недоступен. Включите его в Пункте управления.",
         shelfActionPin: "Закрепить",
         shelfActionUnpin: "Открепить",
 

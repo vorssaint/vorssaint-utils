@@ -619,6 +619,11 @@ extension Strings {
         shelfActionOpen: "Aç",
         shelfActionOpenWith: "Birlikte aç",
         shelfActionShare: "Paylaş",
+        shelfAirDropDropHere: "Göndermek için bırakın",
+        shelfAirDropHelp: "Dosyaları AirDrop ile göndermek için buraya bırakın. Raftaki dosyaları göndermek için tıklayın.",
+        shelfAirDropToggle: "Rafın yanında AirDrop kutusu göster",
+        shelfAirDropCaption: "Kutuya bırakılan dosyalar doğrudan AirDrop’a gider; alıcıyı orada seçersiniz. Rafta tutulmazlar.",
+        shelfAirDropUnavailable: "AirDrop kullanılamıyor. Denetim Merkezi’nden açın.",
         shelfActionPin: "Sabitle",
         shelfActionUnpin: "Sabitlemeyi kaldır",
 

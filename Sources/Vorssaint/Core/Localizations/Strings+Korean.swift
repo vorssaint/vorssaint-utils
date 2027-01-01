@@ -620,6 +620,11 @@ extension Strings {
         shelfActionOpen: "열기",
         shelfActionOpenWith: "다음으로 열기",
         shelfActionShare: "공유",
+        shelfAirDropDropHere: "놓아서 보내기",
+        shelfAirDropHelp: "여기에 파일을 놓으면 AirDrop으로 보냅니다. 클릭하면 선반의 파일을 보냅니다.",
+        shelfAirDropToggle: "선반 옆에 AirDrop 상자 표시",
+        shelfAirDropCaption: "상자에 놓은 파일은 바로 AirDrop으로 가며, 받을 사람을 선택할 수 있습니다. 선반에는 보관되지 않습니다.",
+        shelfAirDropUnavailable: "AirDrop을 사용할 수 없습니다. 제어 센터에서 켜십시오.",
         shelfActionPin: "고정",
         shelfActionUnpin: "고정 해제",
 
