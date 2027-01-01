@@ -90,6 +90,8 @@ struct AgentLogState: Equatable {
     var parentSession = ""
     /// OpenCode stores all sessions in one database, tracking per-session state.
     var openCodeSessions: [String: OpenCodeSessionState] = [:]
+    /// T3 Code stores all threads in one database, tracking per-thread state.
+    var t3CodeSessions: [String: T3CodeSessionState] = [:]
     /// Claude's shell commands still waiting for their result, by tool call.
     /// They run on the Mac, so the turn goes on without the network.
     var runningCommands: Set<String> = []
@@ -300,6 +302,12 @@ enum AgentLogParser {
     static func copilotEvent(_ type: String) -> Bool {
         ["user.message", "assistant.turn_start", "assistant.message", "assistant.turn_end",
          "session.start", "session.context_changed", "session.model_change", "session.shutdown", "abort"].contains(type)
+    }
+
+    // MARK: T3 Code
+
+    static func parseT3Code(_ line: Data, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
+        T3CodeReader().parse(line, state: &state, now: now)
     }
 
     /// Codex logs a reading for each allowance: the main one under "codex",
