@@ -42,6 +42,30 @@ for arg in "$@"; do
     esac
 done
 
+# Build the architecture this Mac really runs. A shell started under Rosetta
+# reports x86_64 on Apple Silicon, so building the translated architecture there
+# would hand a supported Mac an Intel app and helper; ask the kernel whether the
+# process is translated before trusting uname.
+build_architecture() {
+    local machine
+    machine="$(uname -m)"
+    if [[ "$machine" == "x86_64" ]] \
+        && [[ "$(sysctl -in sysctl.proc_translated 2>/dev/null)" == "1" ]]; then
+        machine="arm64"
+    fi
+    print -r -- "$machine"
+}
+BUILD_ARCH="$(build_architecture)"
+
+# The release is arm64-only and the standard build serves updates, so an x86_64
+# app installed under the released bundle id would be replaced by one that
+# cannot launch here. Keep local Intel builds on the developer path, which has
+# its own bundle id and no update feed.
+if (( ! DEV && ! TEST )) && [[ "$BUILD_ARCH" == "x86_64" ]]; then
+    print -u2 "▸ Intel host: building the developer variant; releases are arm64-only."
+    DEV=1
+fi
+
 if (( DEV )); then
     APP_NAME="Vorssaint (Developer)"
     EXECUTABLE="VorssaintDeveloper"
@@ -62,7 +86,7 @@ FAN_HELPER_ID="$APP_BUNDLE_ID.fan-control"
 # Sources/NowPlayingAdapter. Staged under Contents/Frameworks, signed on its own.
 NOW_PLAYING_ADAPTER_ID="$APP_BUNDLE_ID.now-playing"
 NOW_PLAYING_ADAPTER="libVorssaintNowPlaying.dylib"
-TARGET="arm64-apple-macosx14.0"
+TARGET="$BUILD_ARCH-apple-macosx14.0"
 ENTITLEMENTS="Resources/Vorssaint.entitlements"
 LEGACY_IDENTITY="Vorssaint Utils Signing"
 
