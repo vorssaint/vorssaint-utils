@@ -292,6 +292,8 @@ final class NotchService: ObservableObject {
     private var volumeBaseline: Double?
     private var muteBaseline: Bool?
     private var volumeDeviceUID: String?
+    private var audioOutputDeviceUID: String?
+    private var audioInputDeviceUID: String?
     private struct NativeVolumeKey {
         let lifetime: UUID
         let generation: Int
@@ -4979,6 +4981,9 @@ final class NotchService: ObservableObject {
         if NotchSupport.routes(.volume) {
             bindVolumeEvents()
         }
+        if NotchSupport.routes(.audioDevice) {
+            bindAudioDeviceEvents()
+        }
         if NotchSupport.routes(.inputSource) {
             // The layout labels already refresh on every source change and
             // post when they do, including once at launch; the current source
@@ -5180,6 +5185,48 @@ final class NotchService: ObservableObject {
                                 accessibilityDetail: muted == true
                                     ? FeatureStrings.brightness(language).mutedVolumeDescription(percent: percent) : nil,
                                 level: value))
+    }
+
+    /// Announces the system's default output or input device taking over
+    /// from another one, such as a headset connecting or disconnecting. The
+    /// baseline is read before subscribing so the first reading at launch
+    /// announces nothing.
+    private func bindAudioDeviceEvents() {
+        let mixer = AppVolumeMixer.shared
+        audioOutputDeviceUID = mixer.currentOutputDeviceUID
+        mixer.$currentOutputDeviceUID.dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] uid in
+                guard let self, uid != self.audioOutputDeviceUID else { return }
+                self.audioOutputDeviceUID = uid
+                self.showOutputDeviceChanged(uid)
+            }
+            .store(in: &subscriptions)
+
+        let inputManager = AudioInputDeviceManager.shared
+        audioInputDeviceUID = inputManager.effectiveInputDeviceUID
+        inputManager.$effectiveInputDeviceUID.dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] uid in
+                guard let self, uid != self.audioInputDeviceUID else { return }
+                self.audioInputDeviceUID = uid
+                self.showInputDeviceChanged(uid)
+            }
+            .store(in: &subscriptions)
+    }
+
+    private func showOutputDeviceChanged(_ uid: String?) {
+        let mixer = AppVolumeMixer.shared
+        guard let uid, let device = mixer.outputDevices.first(where: { $0.uid == uid }) else { return }
+        let symbol = device.isHeadphones
+            ? NotchAccessorySupport.symbol(for: .audio, name: device.name)
+            : "hifispeaker.fill"
+        show(NotchNotice(event: .audioDevice, title: device.name, detail: "", symbol: symbol))
+    }
+
+    private func showInputDeviceChanged(_ uid: String?) {
+        guard let uid, let device = AudioInputDeviceManager.shared.inputDevices.first(where: { $0.uid == uid }) else { return }
+        show(NotchNotice(event: .audioDevice, title: device.name, detail: "", symbol: "mic.fill"))
     }
 
     /// The Command Bar borrows a Latin layout while it is up and gives it
