@@ -856,6 +856,13 @@ def main():
                         "    private func watchdogStopReason()",
                         "    private func watchdogTick()", "    private func stopWatchdogIfIdle()",
                         "    private func statusResponse()", "    private func currentSnapshot()"])
+          + "}\nfinal class Lifecycle: LifecycleFixture {\n"
+          + declaration("Sources/FanControlHelper/main.swift", "    func connectionOpened(")
+          + declaration("Sources/FanControlHelper/main.swift", "    func connectionClosed(")
+          + declaration("Sources/FanControlHelper/main.swift", "    private func recoverAbandonedControlIfNeeded()")
+              .replace("private func", "func", 1)
+          + declaration("Sources/FanControlHelper/main.swift", "    private func scheduleExitIfIdle(")
+              .replace("exit(EXIT_SUCCESS)", "self.exits += 1", 1)
           + "}\n}\n")
     fan_hardware = "Sources/Vorssaint/Services/FanControl/FanControlHardware.swift"
     write("FanControlHardwareContract.swift", "import Foundation\nextension FanControlHardwareContract {\n"

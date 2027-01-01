@@ -400,18 +400,23 @@ private final class FanControlController {
     }
 
     private func recoverAbandonedControlIfNeeded() {
+        // launchd starts the helper for a client that is already waiting, but
+        // that client only counts once macOS has checked its signature. Right
+        // after a wake the check can take over a second, and exiting under it
+        // drops the Apply that was meant to resume the curve.
+        let firstClientWait: TimeInterval = 30
         guard ownership.acquire() else {
-            scheduleExitIfIdle()
+            scheduleExitIfIdle(after: firstClientWait)
             return
         }
         guard ownership.markerExists() else {
             ownership.release()
-            scheduleExitIfIdle()
+            scheduleExitIfIdle(after: firstClientWait)
             return
         }
         hardware = FanControlHardware()
         if performRestore(reason: .recovery) {
-            scheduleExitIfIdle()
+            scheduleExitIfIdle(after: firstClientWait)
         } else {
             startWatchdog()
         }
@@ -560,11 +565,11 @@ private final class FanControlController {
                                   temperatures: nil)
     }
 
-    private func scheduleExitIfIdle() {
+    private func scheduleExitIfIdle(after delay: TimeInterval = 1) {
         guard connectionCount == 0, !isCooling, !isRecovering else { return }
         idleGeneration += 1
         let generation = idleGeneration
-        queue.asyncAfter(deadline: .now() + 1) {
+        queue.asyncAfter(deadline: .now() + delay) {
             guard generation == self.idleGeneration,
                   self.connectionCount == 0, !self.isCooling, !self.isRecovering else { return }
             exit(EXIT_SUCCESS)
