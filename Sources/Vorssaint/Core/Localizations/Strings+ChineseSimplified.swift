@@ -828,6 +828,7 @@ extension Strings {
         diskNoDisks: "未找到已挂载磁盘。",
 
         powerSection: "电源",
+        powerKeepAwakeTitle: "让 Mac 保持唤醒",
         powerSystem: "系统",
         powerAdapter: "电源适配器",
         powerBattery: "电池",

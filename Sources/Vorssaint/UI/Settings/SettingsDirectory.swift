@@ -35,6 +35,7 @@ struct SettingsSearchState: Equatable {
             DefaultsKey.notchRestingGlass,
             DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsLimitAlert,
             DefaultsKey.notchCommandBar, DefaultsKey.notchMascotVisits, DefaultsKey.monitorAlertCPU,
+            DefaultsKey.monitorAlertAppCPU,
             DefaultsKey.monitorAlertCPUTemperature, DefaultsKey.monitorAlertDisk,
             DefaultsKey.monitorAlertBattery, DefaultsKey.monitorAlertBatteryTemperature,
             DefaultsKey.notchVolume, DefaultsKey.notchBrightness, DefaultsKey.notchKeyboardLight,
@@ -218,6 +219,9 @@ enum SettingsDirectory {
             id: .setting(.monitorAlerts), destination: FeatureSettingsDestination(.monitor, sectionAnchor: .monitorAlerts),
             title: alerts.section, icon: "bell", keywords: [alerts.cooldown], terms: [
                 .init([alerts.cpu, alerts.cpuTemperature], feature: .monitorCPU),
+                .init([alerts.appCPU, alerts.appCPUTitle], feature: .monitorCPU),
+                .init([alerts.appCPUThreshold, alerts.appCPUDuration, alerts.appCPUIgnore],
+                      feature: .monitorCPU, when: state.on(DefaultsKey.monitorAlertAppCPU)),
                 .init([alerts.cpuThreshold], feature: .monitorCPU, when: state.on(DefaultsKey.monitorAlertCPU)),
                 .init([alerts.cpuTemperatureThreshold], feature: .monitorCPU, when: state.on(DefaultsKey.monitorAlertCPUTemperature)),
                 .init([alerts.memory], feature: .monitorMemory),

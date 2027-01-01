@@ -3052,6 +3052,16 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
             DispatchQueue.main.async {
                 WhatsAppDownloadOrganizer.shared.undoLastRun(transactionID: transactionID)
             }
+        } else if Notifier.isAppCPUOpenAction(from: response) {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                MenuPanelFocus.shared.focus(.cpu)
+                if !popover.isShown {
+                    showPopover(anchor: statusController?.button,
+                                anchorRect: statusController?.button?.window?.frame ?? .zero,
+                                animate: false, activate: false)
+                }
+            }
         }
         completionHandler()
     }

@@ -278,6 +278,7 @@ struct MetricsTests {
                 MenuPanelToggleLabelContract.run(suite)
                 KeepAwakeLidSleepTests.run { suite.expect($0, $1) }
                 KeepAwakeTimerHandoffTests.run { suite.expect($0, $1) }
+                SleepAndAppCPUAlertTests.run(suite)
             }),
             ("wallpaper", {
                 WallpaperContract.run(suite)

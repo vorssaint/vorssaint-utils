@@ -826,6 +826,7 @@ extension Strings {
         diskNoDisks: "Geen gekoppelde schijven gevonden.",
 
         powerSection: "Voeding",
+        powerKeepAwakeTitle: "Houdt de Mac wakker",
         powerSystem: "Systeem",
         powerAdapter: "Adapter",
         powerBattery: "Batterij",

@@ -8,13 +8,24 @@ import Foundation
 /// A single sample proves nothing: a short burst can push the hottest core
 /// sensor or the CPU load past the limit and be gone again before the panel
 /// is even open. The alert waits for the reading to hold across separate
-/// samples, one gate per metric.
+/// samples. The hold is configurable per instance, and one gate instance
+/// serves one reading stream.
 struct SustainedAlertGate {
-    /// How long the reading has to hold.
+    /// How long the reading has to hold by default.
     static let sustainedSeconds: TimeInterval = 12
+
+    /// How long this gate waits before alerting.
+    let requiredHoldSeconds: TimeInterval
 
     private var heldSince: TimeInterval?
     private var lastReadingAt: TimeInterval?
+
+    init(sustainedSeconds: TimeInterval = SustainedAlertGate.sustainedSeconds) {
+        requiredHoldSeconds = sustainedSeconds
+    }
+
+    /// Whether the gate is not currently holding a reading.
+    var isIdle: Bool { heldSince == nil }
 
     /// `readAt` is when the metric was actually read. The monitor keeps
     /// serving the last reading in between reads, and counting those repeats
@@ -34,7 +45,7 @@ struct SustainedAlertGate {
             heldSince = readAt
             return false
         }
-        return readAt - since >= Self.sustainedSeconds
+        return readAt - since >= requiredHoldSeconds
     }
 
     mutating func reset() {

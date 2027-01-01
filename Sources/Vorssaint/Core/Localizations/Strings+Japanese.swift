@@ -828,6 +828,7 @@ extension Strings {
         diskNoDisks: "マウント済みディスクが見つかりません。",
 
         powerSection: "電源",
+        powerKeepAwakeTitle: "Mac をスリープさせない",
         powerSystem: "システム",
         powerAdapter: "アダプタ",
         powerBattery: "バッテリー",

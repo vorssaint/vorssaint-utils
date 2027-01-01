@@ -828,6 +828,7 @@ extension Strings {
         diskNoDisks: "Bağlı disk bulunamadı.",
 
         powerSection: "Güç",
+        powerKeepAwakeTitle: "Mac uyku moduna geçmiyor",
         powerSystem: "Sistem",
         powerAdapter: "Adaptör",
         powerBattery: "Pil",

@@ -829,6 +829,7 @@ extension Strings {
         diskNoDisks: "마운트된 디스크를 찾을 수 없습니다.",
 
         powerSection: "전원",
+        powerKeepAwakeTitle: "Mac이 잠들지 않게 함",
         powerSystem: "시스템",
         powerAdapter: "어댑터",
         powerBattery: "배터리",

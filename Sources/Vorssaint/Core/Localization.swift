@@ -1032,6 +1032,7 @@ struct Strings {
 
     // MARK: Panel — power
     let powerSection: String
+    let powerKeepAwakeTitle: String
     let powerSystem: String
     let powerAdapter: String
     let powerBattery: String
@@ -2195,6 +2196,7 @@ extension Strings {
         diskNoDisks: "Nenhum disco montado encontrado.",
 
         powerSection: "Energia",
+        powerKeepAwakeTitle: "Mantendo o Mac acordado",
         powerSystem: "Sistema",
         powerAdapter: "Adaptador",
         powerBattery: "Bateria",
@@ -3347,6 +3349,7 @@ extension Strings {
         diskNoDisks: "No mounted disks found.",
 
         powerSection: "Power",
+        powerKeepAwakeTitle: "Keeping the Mac awake",
         powerSystem: "System",
         powerAdapter: "Adapter",
         powerBattery: "Battery",

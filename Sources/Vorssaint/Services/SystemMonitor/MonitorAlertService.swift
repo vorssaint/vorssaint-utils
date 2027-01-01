@@ -15,6 +15,10 @@ final class MonitorAlertService {
     private var batteryTemperatureGate = SustainedAlertGate()
     private var lastSent: [MonitorAlertKind: Date] = [:]
     private var diskAlertGate = DiskAlertGate()
+    private var appCPUGates: [String: SustainedAlertGate] = [:]
+    private var appCPULastSampleAt: Date?
+    private var appCPUSampling = false
+    private var appCPUGateMinutes = 0
 
     private init() {}
 
@@ -60,6 +64,13 @@ final class MonitorAlertService {
         cpuUsageGate.reset()
         cpuTemperatureGate.reset()
         batteryTemperatureGate.reset()
+        resetAppCPUState()
+    }
+
+    private func resetAppCPUState() {
+        appCPUGates.removeAll()
+        appCPULastSampleAt = nil
+        ProcessUsageService.shared.resetAppCPUAlertBaseline()
     }
 
     private func evaluate(_ snapshot: SystemSnapshot) {
@@ -68,6 +79,7 @@ final class MonitorAlertService {
             cpuUsageGate.reset()
             cpuTemperatureGate.reset()
             batteryTemperatureGate.reset()
+            resetAppCPUState()
             return
         }
         let strings = FeatureStrings.monitorAlerts(L10n.shared.language)
@@ -82,6 +94,12 @@ final class MonitorAlertService {
             evaluateCPU(snapshot, defaults: defaults, strings: strings)
         } else {
             cpuUsageGate.reset()
+        }
+
+        if alertOn(DefaultsKey.monitorAlertAppCPU, .monitorCPU) {
+            evaluateAppCPU(defaults: defaults, strings: strings)
+        } else if !appCPUGates.isEmpty || appCPULastSampleAt != nil {
+            resetAppCPUState()
         }
 
         if alertOn(DefaultsKey.monitorAlertCPUTemperature, .monitorCPU) {
@@ -124,6 +142,75 @@ final class MonitorAlertService {
         send(.cpu,
              title: strings.cpuTitle,
              body: String(format: strings.cpuBodyFormat, threshold))
+    }
+
+    /// One app holding a high CPU load for minutes is invisible to the
+    /// aggregate CPU alert (1.5 cores is 15 percent of a 10-core machine), so
+    /// this samples per-app cores on its own slow cadence and gates each app
+    /// separately. The sampler has a private delta baseline, so it never
+    /// fights the panel for readings.
+    private func evaluateAppCPU(defaults: UserDefaults, strings: MonitorAlertFeatureStrings) {
+        let tenths = min(max(defaults.integer(forKey: DefaultsKey.monitorAlertAppCPUThresholdTenths), 5), 80)
+        let minutes = min(max(defaults.integer(forKey: DefaultsKey.monitorAlertAppCPUDurationMinutes), 1), 30)
+        if minutes != appCPUGateMinutes {
+            appCPUGates.removeAll()
+            appCPUGateMinutes = minutes
+        }
+        guard !appCPUSampling else { return }
+        if let last = appCPULastSampleAt, Date().timeIntervalSince(last) < 5 { return }
+        appCPUSampling = true
+        appCPULastSampleAt = Date()
+        let thresholdCores = Double(tenths) / 10
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let samples = ProcessUsageService.shared.appCPUAlertSamples()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                appCPUSampling = false
+                handleAppCPUSamples(samples, thresholdCores: thresholdCores, minutes: minutes,
+                                    defaults: defaults, strings: strings)
+            }
+        }
+    }
+
+    private func handleAppCPUSamples(_ samples: [AppCPUSample],
+                                     thresholdCores: Double,
+                                     minutes: Int,
+                                     defaults: UserDefaults,
+                                     strings: MonitorAlertFeatureStrings) {
+        // Toggled off while the sweep was in flight: drop the result whole.
+        guard defaults.bool(forKey: DefaultsKey.monitorAlertAppCPU) else {
+            resetAppCPUState()
+            return
+        }
+        let ignored = Set(Defaults.sanitizedBundleIdentifierList(
+            defaults.stringArray(forKey: DefaultsKey.monitorAlertAppCPUIgnoreList) ?? []))
+        let presentKeys = Set(samples.map(\.key))
+        appCPUGates = appCPUGates.filter { presentKeys.contains($0.key) }
+        for sample in samples where !ignored.contains(sample.key) {
+            var gate = appCPUGates[sample.key]
+                ?? SustainedAlertGate(sustainedSeconds: Double(minutes * 60))
+            let fired = gate.shouldAlert(reading: sample.cores, threshold: thresholdCores,
+                                         readAt: sample.sampledAt)
+            appCPUGates[sample.key] = gate
+            guard fired else { continue }
+            let cores = String(format: "%.1f", locale: MetricFormat.locale, sample.cores)
+            let body = String(format: strings.appCPUBodyFormat, sample.displayName, cores, minutes)
+            sendAppCPU(key: sample.key, title: strings.appCPUTitle, body: body,
+                       openTitle: strings.appCPUOpenAction)
+        }
+    }
+
+    private func sendAppCPU(key: String, title: String, body: String, openTitle: String) {
+        let now = Date()
+        let minutes = Defaults.sanitizedMonitorAlertCooldown(
+            UserDefaults.standard.integer(forKey: DefaultsKey.monitorAlertCooldownMinutes)
+        )
+        let kind = MonitorAlertKind.appCPU(key)
+        if let previous = lastSent[kind], now.timeIntervalSince(previous) < Double(minutes * 60) {
+            return
+        }
+        lastSent[kind] = now
+        Notifier.postAppCPU(title: title, body: body, openTitle: openTitle)
     }
 
     private func evaluateDisk(_ reading: DiskReading?, defaults: UserDefaults, strings: MonitorAlertFeatureStrings) {
@@ -205,6 +292,7 @@ final class MonitorAlertService {
 
 private enum MonitorAlertKind: Hashable {
     case cpu, cpuTemperature, memory, battery, batteryTemperature
+    case appCPU(String)
 }
 
 /// A volume's first warning and its escalation each start a six-hour interval

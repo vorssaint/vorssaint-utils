@@ -520,6 +520,7 @@ enum DefaultsKey {
     static let monitorPwrTimeRemaining = "monitorPwrTimeRemaining"
     static let monitorPwrHealth = "monitorPwrHealth"
     static let monitorPwrPeripherals = "monitorPwrPeripherals"
+    static let monitorPwrSleepBlockers = "monitorPwrSleepBlockers"
     // System monitor — optional notifications for sustained or actionable conditions.
     static let monitorAlertCPU = "monitorAlertCPU"
     static let monitorAlertCPUTemperature = "monitorAlertCPUTemperature"
@@ -527,12 +528,16 @@ enum DefaultsKey {
     static let monitorAlertMemory = "monitorAlertMemory"
     static let monitorAlertDisk = "monitorAlertDisk"
     static let monitorAlertBattery = "monitorAlertBattery"
+    static let monitorAlertAppCPU = "monitorAlertAppCPU"
     static let monitorAlertCPUThreshold = "monitorAlertCPUThreshold"
     static let monitorAlertCPUTemperatureThreshold = "monitorAlertCPUTemperatureThreshold"
     static let monitorAlertBatteryTemperatureThreshold = "monitorAlertBatteryTemperatureThreshold"
     static let monitorAlertDiskFreePercent = "monitorAlertDiskFreePercent"
     static let monitorAlertBatteryPercent = "monitorAlertBatteryPercent"
     static let monitorAlertCooldownMinutes = "monitorAlertCooldownMinutes"
+    static let monitorAlertAppCPUThresholdTenths = "monitorAlertAppCPUThresholdTenths" // cores x 10, so 10 is 1.0 core
+    static let monitorAlertAppCPUDurationMinutes = "monitorAlertAppCPUDurationMinutes"
+    static let monitorAlertAppCPUIgnoreList = "monitorAlertAppCPUIgnoreList"
     // Menu panel layout — the order the major sections appear in and which are
     // collapsed, both comma-joined section ids (see PanelSectionID). Absent keys
     // mean the canonical order and nothing collapsed, so no defaults registration.
@@ -1836,18 +1841,23 @@ enum Defaults {
         DefaultsKey.monitorPwrTimeRemaining: true,
         DefaultsKey.monitorPwrHealth: true,
         DefaultsKey.monitorPwrPeripherals: false,
+        DefaultsKey.monitorPwrSleepBlockers: false,
         DefaultsKey.monitorAlertCPU: false,
         DefaultsKey.monitorAlertCPUTemperature: false,
         DefaultsKey.monitorAlertBatteryTemperature: false,
         DefaultsKey.monitorAlertMemory: false,
         DefaultsKey.monitorAlertDisk: false,
         DefaultsKey.monitorAlertBattery: false,
+        DefaultsKey.monitorAlertAppCPU: false,
         DefaultsKey.monitorAlertCPUThreshold: 90,
         DefaultsKey.monitorAlertCPUTemperatureThreshold: 90,
         DefaultsKey.monitorAlertBatteryTemperatureThreshold: 40,
         DefaultsKey.monitorAlertDiskFreePercent: 10,
         DefaultsKey.monitorAlertBatteryPercent: 15,
         DefaultsKey.monitorAlertCooldownMinutes: 15,
+        DefaultsKey.monitorAlertAppCPUThresholdTenths: 10,
+        DefaultsKey.monitorAlertAppCPUDurationMinutes: 5,
+        DefaultsKey.monitorAlertAppCPUIgnoreList: [String](),
         DefaultsKey.mediaLastTool: MediaTool.videoCompressor.rawValue,
         DefaultsKey.mediaVideoStart: 0.0,
         DefaultsKey.mediaVideoEnd: 0.0,

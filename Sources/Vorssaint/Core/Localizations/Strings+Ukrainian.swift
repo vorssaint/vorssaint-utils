@@ -802,6 +802,7 @@ extension Strings {
         diskStorageSettings: "Сховище",
         diskNoDisks: "Змонтовані диски не знайдені.",
         powerSection: "Живлення",
+        powerKeepAwakeTitle: "Не дає Mac заснути",
         powerSystem: "Система",
         powerAdapter: "Адаптер",
         powerBattery: "Акумулятор",

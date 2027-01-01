@@ -828,6 +828,7 @@ extension Strings {
         diskNoDisks: "No se encontraron discos montados.",
 
         powerSection: "Energía",
+        powerKeepAwakeTitle: "Mantiene el Mac despierto",
         powerSystem: "Sistema",
         powerAdapter: "Adaptador",
         powerBattery: "Batería",

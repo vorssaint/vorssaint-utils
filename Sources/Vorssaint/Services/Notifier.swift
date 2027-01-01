@@ -12,6 +12,10 @@ enum Notifier {
         "com.vorssaint.notification.whatsapp-organizer.transaction"
     private static let whatsAppOrganizerCategoryIdentifier =
         "com.vorssaint.notification.whatsapp-organizer"
+    static let appCPUOpenActionIdentifier =
+        "com.vorssaint.notification.app-cpu.open"
+    private static let appCPUCategoryIdentifier =
+        "com.vorssaint.notification.app-cpu"
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint",
                                     category: "notifications")
 
@@ -49,6 +53,25 @@ enum Notifier {
         post(title: title, body: body,
              categoryIdentifier: whatsAppOrganizerCategoryIdentifier,
              userInfo: [whatsAppOrganizerTransactionKey: transactionID.uuidString])
+    }
+
+    static func postAppCPU(title: String, body: String, openTitle: String) {
+        let center = UNUserNotificationCenter.current()
+        let open = UNNotificationAction(
+            identifier: appCPUOpenActionIdentifier,
+            title: openTitle,
+            options: [.foreground])
+        center.setNotificationCategories([
+            UNNotificationCategory(identifier: appCPUCategoryIdentifier,
+                                   actions: [open], intentIdentifiers: [], options: []),
+        ])
+        post(title: title, body: body,
+             categoryIdentifier: appCPUCategoryIdentifier,
+             userInfo: [:])
+    }
+
+    static func isAppCPUOpenAction(from response: UNNotificationResponse) -> Bool {
+        response.actionIdentifier == appCPUOpenActionIdentifier
     }
 
     static func whatsAppOrganizerTransactionID(from response: UNNotificationResponse) -> UUID? {
