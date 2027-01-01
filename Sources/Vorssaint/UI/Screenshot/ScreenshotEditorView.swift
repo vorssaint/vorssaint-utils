@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 struct ScreenshotEditorView: View {
     @ObservedObject var model: ScreenshotEditorModel
     let controller: ScreenshotEditorController
+    var inlineContext: ScreenshotInlineEditorContext? = nil
     @ObservedObject private var l10n = L10n.shared
     @StateObject private var keyboard = ScreenshotShortcutContext()
 
@@ -18,6 +19,8 @@ struct ScreenshotEditorView: View {
     @State private var drag = ScreenshotSupport.EditorDrag()
     @State private var dragCanvasArea: CGSize?
     @State private var appeared = false
+    @State private var inlineDockAppeared = false
+    @State private var inlineDockSize = CGSize(width: 720, height: 92)
     @State private var backdropPopoverShown = false
     @State private var watermarkPopoverShown = false
     @State private var hoveredTool: ScreenshotSupport.Tool?
@@ -44,6 +47,33 @@ struct ScreenshotEditorView: View {
     }
 
     var body: some View {
+        Group {
+            if let inlineContext {
+                inlineBody(inlineContext)
+            } else {
+                windowBody
+            }
+        }
+        .ignoresSafeArea()
+        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: model.tool)
+        .animation(.easeOut(duration: 0.16), value: model.annotationShadowsEnabled)
+        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: model.backdropStyle)
+        .onChange(of: model.tool) { old, new in
+            if old == .expandCanvas, new != .expandCanvas { expansionDragZoom = nil }
+        }
+        .onChange(of: model.expansionDraft) { _, draft in
+            if draft == nil, !model.expansionRejected { expansionDragZoom = nil }
+        }
+        .onAppear { keyboard.start() }
+        .onDisappear { keyboard.stop() }
+        .sheet(item: $sharedRecord) { record in
+            ScreenshotEditorSharedLinkView(record: record,
+                                           strings: strings,
+                                           close: { sharedRecord = nil })
+        }
+    }
+
+    private var windowBody: some View {
         // Real rows and columns, not overlays: the canvas scrolls in its own
         // region, so zoomed content can never slide under the controls.
         ZStack {
@@ -70,23 +100,330 @@ struct ScreenshotEditorView: View {
                     .padding(.bottom, 10)
             }
         }
-        .ignoresSafeArea()
-        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: model.tool)
-        .animation(.easeOut(duration: 0.16), value: model.annotationShadowsEnabled)
-        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: model.backdropStyle)
-        .onChange(of: model.tool) { old, new in
-            if old == .expandCanvas, new != .expandCanvas { expansionDragZoom = nil }
+    }
+
+    // MARK: - Inline region editor
+
+    private func inlineBody(_ context: ScreenshotInlineEditorContext) -> some View {
+        let screenSize = context.screenFrame.size
+        let layout = ScreenshotSupport.inlineCanvasLayout(
+            anchorRect: context.anchorRect,
+            screenFrame: context.screenFrame,
+            contentPixelSize: contentPixelSize,
+            scale: model.scale,
+            hasBackdrop: model.showsBackdrop,
+            zoomOverride: model.zoomOverride)
+        let zoom = expansionDragZoom ?? layout.zoom
+        let canvasRect = layout.rect
+        let placement = ScreenshotSupport.inlineToolbarPlacement(
+            canvasRect: canvasRect,
+            screenSize: screenSize,
+            barSize: inlineDockSize)
+        return ZStack(alignment: .topLeading) {
+            inlineBackdrop(context, screenSize: screenSize)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    commitEditingTextIfNeeded()
+                    model.selectedID = nil
+                    model.clearTextSelection()
+                }
+                .simultaneousGesture(
+                    MagnificationGesture()
+                        .onChanged { value in
+                            let base = magnifyBase ?? (model.zoomOverride ?? model.currentDisplayZoom)
+                            magnifyBase = base
+                            model.setZoom(base * value)
+                        }
+                        .onEnded { _ in magnifyBase = nil }
+                )
+
+            canvas(zoom: zoom, canvasSize: canvasRect.size, available: screenSize)
+                .frame(width: canvasRect.width, height: canvasRect.height)
+                .overlay {
+                    if !model.showsBackdrop, model.tool != .expandCanvas {
+                        RoundedRectangle(cornerRadius: max(4, model.cardCornerPixels * zoom), style: .continuous)
+                            .strokeBorder(Color(.sRGB, red: 0.18, green: 0.55, blue: 1, opacity: 0.92), lineWidth: 1.5)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .offset(x: canvasRect.minX, y: canvasRect.minY)
+                .onAppear { model.currentDisplayZoom = zoom }
+                .onChange(of: zoom) { _, next in model.currentDisplayZoom = next }
+
+            if placement.edge != .above, canvasRect.minY >= 40 {
+                infoChip
+                    .offset(x: max(10, min(canvasRect.minX, screenSize.width - 170)),
+                            y: max(10, canvasRect.minY - 36))
+                    .opacity(inlineDockAppeared ? 1 : 0)
+            }
+
+            inlineDock(edge: placement.edge, maxWidth: max(320, screenSize.width - 20))
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { inlineDockSize = $0 }
+                .offset(x: placement.origin.x, y: placement.origin.y)
+                .opacity(inlineDockAppeared ? 1 : 0)
+                .scaleEffect(inlineDockAppeared ? 1 : 0.96,
+                             anchor: placement.edge == .above ? .bottomLeading : .topLeading)
         }
-        .onChange(of: model.expansionDraft) { _, draft in
-            if draft == nil, !model.expansionRejected { expansionDragZoom = nil }
+        .frame(width: screenSize.width, height: screenSize.height, alignment: .topLeading)
+        .onAppear {
+            model.currentDisplayZoom = zoom
+            withAnimation(.easeOut(duration: 0.16)) {
+                inlineDockAppeared = true
+            }
         }
-        .onAppear { keyboard.start() }
-        .onDisappear { keyboard.stop() }
-        .sheet(item: $sharedRecord) { record in
-            ScreenshotEditorSharedLinkView(record: record,
-                                           strings: strings,
-                                           close: { sharedRecord = nil })
+    }
+
+    @ViewBuilder
+    private func inlineBackdrop(_ context: ScreenshotInlineEditorContext, screenSize: CGSize) -> some View {
+        ZStack {
+            if let frozen = context.frozenBackground {
+                Image(decorative: frozen, scale: 1)
+                    .resizable()
+                    .interpolation(.none)
+                    .frame(width: screenSize.width, height: screenSize.height)
+                Color.black.opacity(0.45)
+            } else {
+                Color.black.opacity(0.32)
+            }
         }
+        .frame(width: screenSize.width, height: screenSize.height)
+    }
+
+    private func inlineDock(edge: ScreenshotSupport.InlineToolbarEdge, maxWidth: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if edge == .above {
+                contextualBar
+                inlinePrimaryBar(maxWidth: maxWidth)
+            } else {
+                inlinePrimaryBar(maxWidth: maxWidth)
+                contextualBar
+            }
+        }
+        .fixedSize(horizontal: true, vertical: true)
+    }
+
+    private func inlinePrimaryBar(maxWidth: CGFloat) -> some View {
+        let tools = orderedTools
+        // Reserve room for the action buttons and padding so the bar stays
+        // inside narrow displays and overflows extra tools into a menu.
+        let toolsBudget = max(120, maxWidth - 360)
+        let visibleCount = ScreenshotSupport.inlineVisibleToolCount(
+            total: tools.count,
+            availableWidth: toolsBudget,
+            buttonWidth: 28,
+            spacing: 2)
+        return HStack(spacing: 4) {
+            HStack(spacing: 2) {
+                ForEach(tools.prefix(visibleCount), id: \.self) { tool in
+                    inlineToolButton(tool)
+                }
+                if visibleCount < tools.count {
+                    inlineToolOverflowMenu(Array(tools.dropFirst(visibleCount)))
+                }
+            }
+
+            Divider().frame(height: 18).padding(.horizontal, 2)
+
+            Button {
+                commitEditingTextIfNeeded()
+                model.undo()
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.borderless)
+            .disabled(!model.canUndo)
+            .screenshotSafeHelp("⌘Z")
+
+            Button {
+                commitEditingTextIfNeeded()
+                model.redo()
+            } label: {
+                Image(systemName: "arrow.uturn.forward")
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.borderless)
+            .disabled(!model.canRedo)
+            .screenshotSafeHelp("⌘⇧Z")
+
+            if model.qrReading != nil {
+                Divider().frame(height: 18).padding(.horizontal, 2)
+                qrControl
+                    .transition(.scale.combined(with: .opacity))
+            }
+
+            Divider().frame(height: 18).padding(.horizontal, 2)
+
+            Button {
+                commitEditingTextIfNeeded()
+                controller.pin()
+            } label: {
+                Image(systemName: "pin")
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.borderless)
+            .screenshotSafeHelp(strings.pinButton + "  (⌘P)")
+            .accessibilityLabel(strings.pinButton)
+
+            Button {
+                commitEditingTextIfNeeded()
+                guard let url = controller.shareFile() else {
+                    NSSound.beep()
+                    return
+                }
+                shareAnchor.present([url]) { chosen in
+                    if chosen { model.markExported() }
+                }
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.borderless)
+            .background(ShelfSharePickerAnchor(anchor: shareAnchor))
+            .screenshotSafeHelp(strings.shareButton)
+            .accessibilityLabel(strings.shareButton)
+
+            if sharingEnabled {
+                shareMenu
+            }
+
+            Button {
+                commitEditingTextIfNeeded()
+                controller.switchToWindow()
+            } label: {
+                Image(systemName: "macwindow")
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.borderless)
+            .screenshotSafeHelp(strings.editorTitle)
+            .accessibilityLabel(strings.editorTitle)
+
+            Divider().frame(height: 18).padding(.horizontal, 2)
+
+            Menu {
+                Button(strings.saveButton) {
+                    commitEditingTextIfNeeded()
+                    controller.save()
+                }
+                Button(strings.saveAsButton) {
+                    commitEditingTextIfNeeded()
+                    controller.saveAs()
+                }
+                if shelfEnabled, shelfAvailable {
+                    Button(strings.addToShelfButton) {
+                        commitEditingTextIfNeeded()
+                        controller.addToShelf()
+                    }
+                }
+            } label: {
+                Image(systemName: "square.and.arrow.down")
+                    .frame(width: 24, height: 24)
+            } primaryAction: {
+                commitEditingTextIfNeeded()
+                controller.save()
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .screenshotSafeHelp(strings.saveButton + "  (⌘S)")
+            .accessibilityLabel(strings.saveButton)
+
+            Button {
+                controller.discardAndClose()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.borderless)
+            .screenshotSafeHelp(strings.discardConfirm + "  (esc)")
+            .accessibilityLabel(strings.discardConfirm)
+
+            Button {
+                commitEditingTextIfNeeded()
+                controller.copyToClipboard()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11.5, weight: .bold))
+                    Text(strings.copyButton)
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .padding(.horizontal, 9)
+                .frame(height: 24)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .screenshotSafeHelp(strings.copyButton + "  (⏎)")
+            .accessibilityLabel(strings.copyButton)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.32), radius: 18, y: 6)
+        .fixedSize(horizontal: true, vertical: true)
+    }
+
+    private func inlineToolButton(_ tool: ScreenshotSupport.Tool) -> some View {
+        let isActive = model.tool == tool
+        let isHovered = hoveredTool == tool
+        let shortcutLabel = ScreenshotSupport.Tool.shortcutLabel(
+            for: tool, orderRaw: toolOrderRaw, bindingsRaw: bindingsRaw, enabled: toolShortcutsEnabled,
+            capsLockOn: keyboard.capsLockOn)
+        return Button {
+            selectTool(tool)
+        } label: {
+            Image(systemName: tool.screenshotSymbolName)
+                .font(.system(size: 12.5, weight: .medium))
+                .frame(width: 28, height: 26)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(isActive
+                                ? Color.accentColor.opacity(0.24)
+                                : isHovered ? Color.primary.opacity(0.10) : .clear)
+                )
+                .foregroundStyle(isActive ? Color.accentColor : Color.primary.opacity(0.88))
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.borderless)
+        .onHover { inside in
+            withAnimation(.easeOut(duration: 0.12)) {
+                hoveredTool = inside ? tool : (hoveredTool == tool ? nil : hoveredTool)
+            }
+        }
+        .screenshotSafeHelp(tool.screenshotTitle(strings)
+            + (shortcutLabel.map { "  (\($0))" } ?? ""))
+        .accessibilityLabel(tool.screenshotTitle(strings)
+            + (shortcutLabel.map { "  (\($0))" } ?? ""))
+    }
+
+    private func inlineToolOverflowMenu(_ tools: [ScreenshotSupport.Tool]) -> some View {
+        let holdsActive = tools.contains(model.tool)
+        return Menu {
+            ForEach(tools, id: \.self) { tool in
+                Toggle(isOn: Binding(get: { model.tool == tool }, set: { _ in selectTool(tool) })) {
+                    Label(tool.screenshotTitle(strings), systemImage: tool.screenshotSymbolName)
+                }
+            }
+        } label: {
+            Image(systemName: "chevron.forward.2")
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 26, height: 26)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(holdsActive ? Color.accentColor.opacity(0.24) : .clear)
+                )
+                .foregroundStyle(holdsActive ? Color.accentColor : Color.secondary)
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .screenshotSafeHelp(strings.moreTools)
+        .accessibilityLabel(strings.moreTools)
     }
 
     /// The window's crown: the brand centered like the menu bar panel, the
@@ -214,9 +551,13 @@ struct ScreenshotEditorView: View {
         )
         .shadow(color: .black.opacity(0.30), radius: 24, y: 10)
         .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
-        .scaleEffect(appeared ? 1 : 0.965)
-        .opacity(appeared ? 1 : 0)
+        .scaleEffect(inlineContext != nil || appeared ? 1 : 0.965)
+        .opacity(inlineContext != nil || appeared ? 1 : 0)
         .onAppear {
+            guard inlineContext == nil else {
+                appeared = true
+                return
+            }
             withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
                 appeared = true
             }

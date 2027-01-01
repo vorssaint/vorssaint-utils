@@ -74,13 +74,22 @@ enum ScreenshotCanvasModelTests {
     }
 
     struct CloseController {
-        struct NSWindow {}
+        struct NSWindow {
+            struct Level {
+                var rawValue: Int
+            }
+            var level = Level(rawValue: 0)
+        }
 
         final class NSAlert {
+            final class Window {
+                var level = NSWindow.Level(rawValue: 0)
+            }
             static var response = NSApplication.ModalResponse.alertSecondButtonReturn
             static var shown = 0
             var messageText = "", informativeText = ""
             var alertStyle: AppKit.NSAlert.Style = .warning
+            let window = Window()
             func addButton(withTitle title: String) {}
             func runModal() -> NSApplication.ModalResponse {
                 Self.shown += 1
@@ -89,6 +98,8 @@ enum ScreenshotCanvasModelTests {
         }
 
         let model: Host
+        var isInline = false
+        var window: NSWindow?
         let strings = FeatureStrings.screenshot(.enUS)
     }
 

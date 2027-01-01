@@ -1262,6 +1262,145 @@ enum ScreenshotSupport {
         }
     }
 
+    // MARK: - Inline editor layout
+
+    /// On-screen captures open directly at their selected region when the
+    /// anchor sits on a connected display and the image is not far larger
+    /// than that display (such as a tall scrolling screenshot).
+    static func usesInlineEditor(anchorRect: CGRect,
+                                 screenFrame: CGRect?,
+                                 imagePointSize: CGSize) -> Bool {
+        guard let screenFrame,
+              anchorRect.width >= 4, anchorRect.height >= 4,
+              screenFrame.width >= 100, screenFrame.height >= 100,
+              imagePointSize.width > 0, imagePointSize.height > 0
+        else { return false }
+        return imagePointSize.width <= screenFrame.width * 1.15
+            && imagePointSize.height <= screenFrame.height * 1.15
+    }
+
+    /// Screen-local (top-left origin) rect and display zoom for the inline
+    /// capture canvas. With no backdrop or zoom override, the image stays
+    /// pixel-for-pixel at its captured `anchorRect` whenever it fits.
+    static func inlineCanvasLayout(anchorRect: CGRect,
+                                   screenFrame: CGRect,
+                                   contentPixelSize: CGSize,
+                                   scale: CGFloat,
+                                   hasBackdrop: Bool,
+                                   zoomOverride: CGFloat?) -> (rect: CGRect, zoom: CGFloat) {
+        let safeScale = max(scale, 1)
+        let localAnchor = CGRect(x: anchorRect.minX - screenFrame.minX,
+                                 y: screenFrame.maxY - anchorRect.maxY,
+                                 width: anchorRect.width,
+                                 height: anchorRect.height)
+        let edgeMargin: CGFloat = 16
+        let maxSize = CGSize(width: max(80, screenFrame.width - edgeMargin * 2),
+                             height: max(80, screenFrame.height - edgeMargin * 2))
+        let contentW = max(contentPixelSize.width, 1)
+        let contentH = max(contentPixelSize.height, 1)
+
+        let zoom: CGFloat
+        if let zoomOverride {
+            zoom = zoomOverride
+        } else {
+            let natural = 1 / safeScale
+            let naturalW = contentW * natural
+            let naturalH = contentH * natural
+            let fitsDirectly = !hasBackdrop
+                && localAnchor.minX >= -0.5 && localAnchor.minY >= -0.5
+                && localAnchor.maxX <= screenFrame.width + 0.5
+                && localAnchor.maxY <= screenFrame.height + 0.5
+                && naturalW <= screenFrame.width + 0.5
+                && naturalH <= screenFrame.height + 0.5
+            if fitsDirectly {
+                zoom = natural
+            } else if naturalW <= maxSize.width && naturalH <= maxSize.height {
+                zoom = natural
+            } else {
+                zoom = min(maxSize.width / contentW, maxSize.height / contentH)
+            }
+        }
+
+        let size = CGSize(width: contentW * zoom, height: contentH * zoom)
+        let exactUnaltered = zoomOverride == nil && !hasBackdrop
+            && abs(size.width - localAnchor.width) <= 1.5
+            && abs(size.height - localAnchor.height) <= 1.5
+            && localAnchor.minX >= -0.5 && localAnchor.minY >= -0.5
+            && localAnchor.maxX <= screenFrame.width + 0.5
+            && localAnchor.maxY <= screenFrame.height + 0.5
+        if exactUnaltered {
+            return (localAnchor, zoom)
+        }
+
+        var origin = CGPoint(x: localAnchor.midX - size.width / 2,
+                             y: localAnchor.midY - size.height / 2)
+        if size.width <= maxSize.width {
+            origin.x = min(max(origin.x, edgeMargin), screenFrame.width - size.width - edgeMargin)
+        } else {
+            origin.x = (screenFrame.width - size.width) / 2
+        }
+        if size.height <= maxSize.height {
+            origin.y = min(max(origin.y, edgeMargin), screenFrame.height - size.height - edgeMargin)
+        } else {
+            origin.y = (screenFrame.height - size.height) / 2
+        }
+        return (CGRect(origin: origin, size: size), zoom)
+    }
+
+    enum InlineToolbarEdge: Equatable {
+        case below
+        case above
+        case insideBottom
+    }
+
+    struct InlineToolbarPlacement: Equatable {
+        let origin: CGPoint
+        let edge: InlineToolbarEdge
+    }
+
+    /// Places the inline editing dock below the selected region aligned to
+    /// its left edge, flipping above when near the bottom of the screen, or
+    /// floating inside near the bottom-left when neither side has room (e.g.
+    /// fullscreen).
+    static func inlineToolbarPlacement(canvasRect: CGRect,
+                                       screenSize: CGSize,
+                                       barSize: CGSize,
+                                       margin: CGFloat = 10,
+                                       gap: CGFloat = 10) -> InlineToolbarPlacement {
+        let maxX = max(margin, screenSize.width - barSize.width - margin)
+        let preferredBelowY = canvasRect.maxY + gap
+        let preferredAboveY = canvasRect.minY - gap - barSize.height
+        let edge: InlineToolbarEdge
+        let y: CGFloat
+        if preferredBelowY + barSize.height <= screenSize.height - margin {
+            edge = .below
+            y = preferredBelowY
+        } else if preferredAboveY >= margin {
+            edge = .above
+            y = preferredAboveY
+        } else {
+            edge = .insideBottom
+            y = max(margin, screenSize.height - barSize.height - max(margin, 20))
+        }
+        let x = min(max(canvasRect.minX, margin), maxX)
+        return InlineToolbarPlacement(origin: CGPoint(x: x, y: y), edge: edge)
+    }
+
+    /// Number of tools shown directly in the horizontal inline bar before
+    /// the rest move behind an overflow chevron.
+    static func inlineVisibleToolCount(total: Int,
+                                       availableWidth: CGFloat,
+                                       buttonWidth: CGFloat = 28,
+                                       spacing: CGFloat = 2) -> Int {
+        guard total > 0 else { return 0 }
+        let unit = buttonWidth + spacing
+        let allWidth = CGFloat(total) * unit - spacing
+        if allWidth <= availableWidth { return total }
+        // Reserve one slot for the overflow chevron menu button.
+        let fitting = Int(((availableWidth + spacing) / unit).rounded(.down))
+        return max(0, min(total - 1, fitting - 1))
+    }
+
     /// Select-to-copy utilities answer a mouse drag with a posted ⌘C, which in
     /// the editor would copy the capture and close it under a stroke that has
     /// not landed yet. A ⌘C another process posts while the pointer presses or

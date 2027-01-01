@@ -3645,8 +3645,9 @@ enum SwitcherModelFeatureTests {
 
         suite.expect(registeredDefaults[DefaultsKey.screenshotOpenEditorDirectly] as? Bool == false,
                "capture keeps showing the preview unless the user opts into the editor")
-        suite.expect(registeredDefaults[DefaultsKey.screenshotDefaultAction] as? String == "",
-               "captures keep asking what to do until an after-capture action is chosen")
+        suite.expect(registeredDefaults[DefaultsKey.screenshotDefaultAction] as? String
+                == ScreenshotDefaultAction.edit.rawValue,
+               "captures open the editor right away until an after-capture action is chosen")
         suite.expect(registeredDefaults[DefaultsKey.screenshotSaveSubfolder] as? String == ""
                 && registeredDefaults[DefaultsKey.screenshotFileNamePattern] as? String == "",
                "subfolder and file name patterns arrive empty, keeping the stock naming")

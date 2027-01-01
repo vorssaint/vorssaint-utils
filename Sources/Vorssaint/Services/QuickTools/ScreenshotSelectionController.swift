@@ -154,6 +154,28 @@ final class ScreenshotSelectionController {
     /// asks second is turned away.
     private(set) static var isSessionOnScreen = false
     private static weak var activeSession: ScreenshotSelectionController?
+    private var holdsBackgroundCursor = false
+
+    /// Frozen display frame held only during the synchronous handoff from a
+    /// finished capture to the inline editor, preventing any one-frame blink.
+    struct FrozenBackground {
+        let displayID: CGDirectDisplayID
+        let image: CGImage
+        let screenFrame: CGRect
+    }
+    private static var pendingFrozenBackground: FrozenBackground?
+
+    static func takePendingFrozenBackground(for displayID: CGDirectDisplayID) -> FrozenBackground? {
+        guard let background = pendingFrozenBackground, background.displayID == displayID else {
+            return nil
+        }
+        pendingFrozenBackground = nil
+        return background
+    }
+
+    static func clearPendingFrozenBackground() {
+        pendingFrozenBackground = nil
+    }
 
     /// Step mode needs the physical wheel event immediately. Fast mode keeps
     /// the normal smooth-scroll packet train, which is what gives it its
@@ -300,7 +322,8 @@ final class ScreenshotSelectionController {
             // instead of waiting for the Z toggle.
             toggleLoupe()
         }
-        BackgroundCursor.setAllowed(true)
+        holdsBackgroundCursor = true
+        BackgroundCursor.push()
         NSCursor.crosshair.set()
     }
 
@@ -861,6 +884,10 @@ final class ScreenshotSelectionController {
         // screen marked as taken and every capture feature dead until the app
         // is restarted. The wrong flag is always the one that lets a capture
         // start, never the one that blocks it.
+        if holdsBackgroundCursor {
+            holdsBackgroundCursor = false
+            BackgroundCursor.pop()
+        }
         if !finished {
             Self.isSessionOnScreen = false
             if Self.activeSession === self { Self.activeSession = nil }
@@ -885,13 +912,35 @@ final class ScreenshotSelectionController {
         // inert before they leave the screen: whatever arrives after this
         // point finds nothing left to act on.
         markCapturePending()
-        retirePanels()
-        panels.removeAll()
-        NSCursor.arrow.set()
-        BackgroundCursor.setAllowed(false)
         let completion = completion
         self.completion = nil
-        completion?(outcome)
+        if case .captured(let capture) = outcome {
+            // Let the inline editor order its panel in front before the
+            // selection overlays leave so freeze-mode handoff never flashes.
+            let center = CGPoint(x: capture.anchorRect.midX, y: capture.anchorRect.midY)
+            if let panel = panels.first(where: { NSMouseInRect(center, $0.screenFrame, false) })
+                ?? panels.first(where: { $0.screenFrame.intersects(capture.anchorRect) }),
+               let frozen = panel.frozenImage {
+                Self.pendingFrozenBackground = FrozenBackground(
+                    displayID: panel.displayID,
+                    image: frozen,
+                    screenFrame: panel.screenFrame)
+            }
+            completion?(outcome)
+            Self.clearPendingFrozenBackground()
+            retirePanels()
+            panels.removeAll()
+        } else {
+            Self.clearPendingFrozenBackground()
+            retirePanels()
+            panels.removeAll()
+            completion?(outcome)
+        }
+        NSCursor.arrow.set()
+        if holdsBackgroundCursor {
+            holdsBackgroundCursor = false
+            BackgroundCursor.pop()
+        }
     }
 }
 
@@ -902,10 +951,11 @@ final class ScreenshotSelectionController {
 /// asked for never appeared (measured on macOS 27). The connection property
 /// lifts that only while a session is up. Resolved at runtime, so a macOS
 /// that drops it degrades to the arrow pointer as before.
-private enum BackgroundCursor {
+enum BackgroundCursor {
     private typealias ConnectionID = UInt32
     private typealias SetPropertyFunction =
         @convention(c) (ConnectionID, ConnectionID, CFString, CFTypeRef) -> CGError
+    private static var depth = 0
 
     private static func symbol(_ name: String) -> UnsafeMutableRawPointer? {
         dlsym(UnsafeMutableRawPointer(bitPattern: -2) /* RTLD_DEFAULT */, name)
@@ -921,6 +971,17 @@ private enum BackgroundCursor {
         guard let symbol = symbol("CGSSetConnectionProperty") else { return nil }
         return unsafeBitCast(symbol, to: SetPropertyFunction.self)
     }()
+
+    static func push() {
+        depth += 1
+        if depth == 1 { setAllowed(true) }
+    }
+
+    static func pop() {
+        guard depth > 0 else { return }
+        depth -= 1
+        if depth == 0 { setAllowed(false) }
+    }
 
     static func setAllowed(_ allowed: Bool) {
         guard connection != 0, let setProperty else { return }
