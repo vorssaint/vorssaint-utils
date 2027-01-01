@@ -785,6 +785,7 @@ extension Strings {
         networkSection: "Ağ",
         networkIPAddresses: "IP adresleri",
         networkLocalIP: "Yerel IPv4",
+        networkSessionLeft: "Kalan oturum süresi",
         networkDownload: "İndirme",
         networkUpload: "Yükleme",
         networkThisSession: "Bu oturum",

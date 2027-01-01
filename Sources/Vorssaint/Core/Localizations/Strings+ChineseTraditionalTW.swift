@@ -786,6 +786,7 @@ extension Strings {
         networkSection: "網路",
         networkIPAddresses: "IP 位址",
         networkLocalIP: "本機 IPv4",
+        networkSessionLeft: "工作階段剩餘時間",
         networkDownload: "下載",
         networkUpload: "上傳",
         networkThisSession: "本次工作階段",

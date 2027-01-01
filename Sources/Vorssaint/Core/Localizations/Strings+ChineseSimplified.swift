@@ -785,6 +785,7 @@ extension Strings {
         networkSection: "网络",
         networkIPAddresses: "IP 地址",
         networkLocalIP: "本地 IPv4",
+        networkSessionLeft: "会话剩余时间",
         networkDownload: "下载",
         networkUpload: "上传",
         networkThisSession: "本次会话",

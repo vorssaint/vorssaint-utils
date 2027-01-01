@@ -783,6 +783,7 @@ extension Strings {
         networkSection: "Netwerk",
         networkIPAddresses: "IP-adressen",
         networkLocalIP: "Lokaal IPv4",
+        networkSessionLeft: "Resterende sessietijd",
         networkDownload: "Download",
         networkUpload: "Upload",
         networkThisSession: "Deze sessie",

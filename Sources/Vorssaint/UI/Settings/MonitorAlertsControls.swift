@@ -15,6 +15,8 @@ struct MonitorAlertsControls: View {
     @AppStorage(DefaultsKey.monitorAlertMemory) private var alertMemory = false
     @AppStorage(DefaultsKey.monitorAlertDisk) private var alertDisk = false
     @AppStorage(DefaultsKey.monitorAlertBattery) private var alertBattery = false
+    @AppStorage(DefaultsKey.monitorAlertNetSession) private var alertNetSession = false
+    @AppStorage(DefaultsKey.monitorAlertNetSessionLeads) private var alertNetSessionLeads = CaptivePortalAlertSupport.defaultLeads
     @AppStorage(DefaultsKey.monitorAlertCPUThreshold) private var alertCPUThreshold = 90
     @AppStorage(DefaultsKey.monitorAlertCPUTemperatureThreshold) private var alertCPUTemperatureThreshold = 90
     @AppStorage(DefaultsKey.monitorAlertBatteryTemperatureThreshold) private var alertBatteryTemperatureThreshold = 40
@@ -29,6 +31,10 @@ struct MonitorAlertsControls: View {
 
     private var selectedTemperatureUnit: TemperatureUnit {
         TemperatureUnit(rawValue: temperatureUnit) ?? .celsius
+    }
+
+    private var netText: NetworkSessionAlertStrings {
+        FeatureStrings.networkSessionAlert(l10n.language)
     }
 
     private func formattedTemperature(_ celsius: Int) -> String {
@@ -55,6 +61,12 @@ struct MonitorAlertsControls: View {
         .onChange(of: alertMemory) { _, _ in MonitorAlertService.shared.syncWithPreferences(); refreshNotificationStatus() }
         .onChange(of: alertDisk) { _, _ in MonitorAlertService.shared.syncWithPreferences(); refreshNotificationStatus() }
         .onChange(of: alertBattery) { _, _ in MonitorAlertService.shared.syncWithPreferences(); refreshNotificationStatus() }
+        .onChange(of: alertNetSession) { _, on in
+            CaptivePortalAlertService.shared.syncWithPreferences()
+            refreshNotificationStatus()
+            // The first answer to the permission question can take longer than the delay above.
+            if on { Notifier.requestPermission { refreshNotificationStatus() } }
+        }
         .onChange(of: alertCPUThreshold) { _, _ in sanitizeAlertValues() }
         .onChange(of: alertCPUTemperatureThreshold) { _, _ in sanitizeAlertValues() }
         .onChange(of: alertBatteryTemperatureThreshold) { _, _ in sanitizeAlertValues() }
@@ -90,6 +102,12 @@ struct MonitorAlertsControls: View {
                     alertToken(text.battery, symbol: "battery.25percent", isOn: $alertBattery,
                                limit: .init(label: text.batteryThreshold, value: $alertBatteryPercent,
                                             range: 5...50, step: 5, formatValue: { "\($0)%" }))
+                }
+                if AppFeature.monitorNetwork.isAvailable {
+                    MonitorToken(symbol: "hourglass.bottomhalf.filled", title: netText.alertTitle, included: $alertNetSession,
+                                 options: AnyView(NetworkSessionAlertOptions()),
+                                 optionsSummary: NetworkSessionAlertOptions.summary(storedLeads: alertNetSessionLeads,
+                                                                                    language: l10n.language))
                 }
             }
             .monitorTokenGroup()
@@ -192,6 +210,9 @@ struct MonitorAlertsControls: View {
                             step: 5)
                 }
             }
+            if AppFeature.monitorNetwork.isAvailable {
+                Toggle(netText.alertTitle, isOn: $alertNetSession)
+            }
             if repeatSettingApplies {
                 cooldownPicker
             }
@@ -212,6 +233,7 @@ struct MonitorAlertsControls: View {
 
     private var anyAlertEnabled: Bool {
         MonitorAlertService.anyEnabled(in: .standard)
+            || (alertNetSession && AppFeature.monitorNetwork.isAvailable)
     }
 
     private var repeatSettingApplies: Bool {
