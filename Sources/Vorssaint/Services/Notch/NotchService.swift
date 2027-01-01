@@ -1641,6 +1641,10 @@ final class NotchService: ObservableObject {
         clipboardPinnedOnly = false
         hoverWork?.cancel(); hoverWork = nil
         if noticeExpanded { noticeWork?.cancel(); noticeWork = nil }
+        // Resign key before starting the collapse animation so AppKit does not
+        // cancel the layer animation right after mutatePresentation installs it.
+        panel?.acceptsKeyFocus = false
+        resignPanelKey()
         mutatePresentation(transitionContent: expanded || peeking || noticeExpanded ? .dismiss : .none) {
             if noticeExpanded { notice = nil; noticeExpanded = false }
             expanded = false
@@ -1654,8 +1658,6 @@ final class NotchService: ObservableObject {
             highlightedSection = nil
             sectionRow = 0
         }
-        panel?.acceptsKeyFocus = false
-        resignPanelKey()
         if closesCommandBar { commandBarDidClose() }
         removeEventMonitors()
         syncVisibleConsumers()
