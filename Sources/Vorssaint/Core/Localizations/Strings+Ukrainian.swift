@@ -629,6 +629,8 @@ extension Strings {
         preciseVolumeRollerEnable: "Використовувати точніші кроки гучності",
         preciseVolumeRollerCaption: "Перетворює колесики та клавіші гучності на менші системні кроки.",
         preciseVolumeRollerTapFailed: "Не вдалося відстежувати клавіші гучності.",
+        mixerMenuBarIcon: "Показувати значок звуку на смузі меню",
+        mixerMenuBarIconCaption: "Відкриває мікшер з окремого значка, який показує гучність.",
         soundOutputSwitcherTitle: "Перемикач виходу",
         soundOutputSwitcherEnable: "Перемикати виходи клавіатурним скороченням",
         soundOutputSwitcherCaption: "Виберіть виходи та використовуйте клавіатурне скорочення, щоб перейти до наступного доступного.",

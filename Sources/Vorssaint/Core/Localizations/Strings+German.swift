@@ -647,6 +647,8 @@ extension Strings {
         preciseVolumeRollerEnable: "Feinere Lautstärkeschritte verwenden",
         preciseVolumeRollerCaption: "Macht aus Lautstärkerädern und -tasten kleinere Systemschritte.",
         preciseVolumeRollerTapFailed: "Lautstärketasten konnten nicht überwacht werden.",
+        mixerMenuBarIcon: "Tonsymbol in der Menüleiste anzeigen",
+        mixerMenuBarIconCaption: "Öffnet den Mixer über ein eigenes Symbol, das der Lautstärke folgt.",
         soundOutputSwitcherTitle: "Ausgabeumschalter",
         soundOutputSwitcherEnable: "Ausgaben per Kurzbefehl wechseln",
         soundOutputSwitcherCaption: "Wähle Ausgaben und nutze den Kurzbefehl für die nächste verfügbare.",

@@ -647,6 +647,8 @@ extension Strings {
         preciseVolumeRollerEnable: "使用更细的音量步进",
         preciseVolumeRollerCaption: "将音量滚轮和按键转换为更小的系统音量步进。",
         preciseVolumeRollerTapFailed: "无法监听音量键。",
+        mixerMenuBarIcon: "在菜单栏显示声音图标",
+        mixerMenuBarIconCaption: "从随音量变化的独立图标打开混音器。",
         soundOutputSwitcherTitle: "输出切换器",
         soundOutputSwitcherEnable: "用快捷键切换输出",
         soundOutputSwitcherCaption: "选择输出设备，然后用快捷键切到下一个可用输出。",

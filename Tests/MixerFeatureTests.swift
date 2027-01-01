@@ -23,6 +23,19 @@ enum MixerFeatureTests {
                 && !unavailable.devices && !unavailable.processes,
                "output switcher alone watches devices without starting per-app mixer taps")
 
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.mixerMenuBarIcon] as? Bool == false,
+               "the sound menu bar item is off until asked for")
+        suite.expect(MenuBarSoundGlyph.symbolName(volume: 0.5, muted: true) == "speaker.slash"
+                && MenuBarSoundGlyph.symbolName(volume: 0, muted: false) == "speaker.slash"
+                && MenuBarSoundGlyph.symbolName(volume: nil, muted: true) == "speaker.slash",
+               "the sound item shows a slashed speaker when muted or at zero volume")
+        suite.expect(MenuBarSoundGlyph.symbolName(volume: 0.2, muted: false) == "speaker.wave.1"
+                && MenuBarSoundGlyph.symbolName(volume: 0.5, muted: false) == "speaker.wave.2"
+                && MenuBarSoundGlyph.symbolName(volume: 1, muted: false) == "speaker.wave.3",
+               "the sound item adds waves as the output volume rises")
+        suite.expect(MenuBarSoundGlyph.symbolName(volume: nil, muted: nil) == "speaker.wave.2",
+               "an output without a volume control still shows a plain speaker, not a muted one")
+
         suite.expectClose(Defaults.sanitizedAppVolume(1.5), 1.5, "valid app volume is preserved")
         suite.expectClose(Defaults.sanitizedAppVolume(3), 2, "high app volume clamps to boost maximum")
         suite.expectClose(Defaults.sanitizedAppVolume(-1), 0, "negative app volume clamps to mute")

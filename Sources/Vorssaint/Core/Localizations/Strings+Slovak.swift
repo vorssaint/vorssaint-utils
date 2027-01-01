@@ -647,6 +647,8 @@ extension Strings {
         preciseVolumeRollerEnable: "Používať jemnejšie kroky hlasitosti",
         preciseVolumeRollerCaption: "Zmení kolieska a klávesy hlasitosti na menšie kroky systémovej hlasitosti.",
         preciseVolumeRollerTapFailed: "Klávesy hlasitosti sa nepodarilo sledovať.",
+        mixerMenuBarIcon: "Zobraziť ikonu zvuku v lište s ponukami",
+        mixerMenuBarIconCaption: "Otvorí mixér z vlastnej ikony, ktorá ukazuje hlasitosť.",
         soundOutputSwitcherTitle: "Prepínač výstupov",
         soundOutputSwitcherEnable: "Prepínať výstupy skratkou",
         soundOutputSwitcherCaption: "Vyberte výstupy a skratkou prejdete na ďalší dostupný.",

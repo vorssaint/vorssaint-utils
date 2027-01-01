@@ -647,6 +647,8 @@ extension Strings {
         preciseVolumeRollerEnable: "より細かい音量ステップを使う",
         preciseVolumeRollerCaption: "音量ホイールやキーを、より小さなシステム音量ステップに変換します。",
         preciseVolumeRollerTapFailed: "音量キーを監視できませんでした。",
+        mixerMenuBarIcon: "メニューバーにサウンドアイコンを表示",
+        mixerMenuBarIconCaption: "音量に合わせて変わる専用アイコンからミキサーを開きます。",
         soundOutputSwitcherTitle: "出力切り替え",
         soundOutputSwitcherEnable: "ショートカットで出力を切り替える",
         soundOutputSwitcherCaption: "出力を選び、ショートカットで次に利用可能な出力へ切り替えます。",
