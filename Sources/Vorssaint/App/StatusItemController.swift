@@ -44,6 +44,9 @@ final class StatusItemController {
     private var heldKeepAwakeSignal: Bool?
     /// A settings reply already waiting for the next turn of the run loop.
     private var settingsSyncScheduled = false
+    /// The agent preferences the usage service last synced from, so an
+    /// unrelated defaults write does not run its stop-and-settle again.
+    private var agentsSyncFingerprint = ""
     /// How many readings in a row each metric has failed to render, so an
     /// item is kept through a hiccup but not forever.
     private var metricEmptyRenders: [String: Int] = [:]
@@ -132,6 +135,7 @@ final class StatusItemController {
     }
 
     init() {
+        agentsSyncFingerprint = Self.agentsSyncFingerprint(in: .standard)
         installStatusItem()
         bind()
     }
@@ -269,12 +273,41 @@ final class StatusItemController {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.settingsSyncScheduled = false
+            self.syncAgentsIfPreferencesChanged()
             self.syncMonitorMode()
             self.updateIconAppearance()
             self.refresh()
             self.bindClipboardPreviewIfAvailable()
             self.syncClipboardPreviewItem()
         }
+    }
+
+    /// The island's own observer stops with it, so agent preferences reach
+    /// the service from here while it is off. `FeatureRuntime.sync` skips an
+    /// uninstalled feature, so its service is never built by this path.
+    private func syncAgentsIfPreferencesChanged() {
+        let defaults = UserDefaults.standard
+        let fingerprint = Self.agentsSyncFingerprint(in: defaults)
+        guard fingerprint != agentsSyncFingerprint else { return }
+        agentsSyncFingerprint = fingerprint
+        guard !NotchSupport.isEnabled(in: defaults) else { return }
+        FeatureRuntime.shared.sync([.notchAgents])
+    }
+
+    private static func agentsSyncFingerprint(in defaults: UserDefaults) -> String {
+        [
+            String(NotchAgentSupport.serviceRuns(in: defaults)),
+            NotchAgentSupport.providers(in: defaults).map(\.rawValue).joined(separator: ","),
+            ClaudeAccountProfile.selected(in: defaults).directory,
+            defaults.string(forKey: DefaultsKey.notchAgentsCodexProfiles) ?? "",
+            defaults.string(forKey: DefaultsKey.notchAgentsHiddenCards) ?? "",
+            String(defaults.object(forKey: DefaultsKey.notchAgentsLimitAlert) as? Bool ?? true),
+            String(defaults.double(forKey: DefaultsKey.notchAgentsLimitThreshold)),
+            defaults.string(forKey: DefaultsKey.notchAgentsReadout) ?? "",
+            String(defaults.object(forKey: DefaultsKey.notchAgentsLiveActivity) as? Bool ?? true),
+            NotchSupport.idleContent(in: defaults).rawValue,
+            String(defaults.object(forKey: DefaultsKey.notchAgentsPriceUpdates) as? Bool ?? true),
+        ].joined(separator: "|")
     }
 
     /// Wires up the clipboard preview's own subscriptions the first time the

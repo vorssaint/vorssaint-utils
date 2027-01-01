@@ -15,6 +15,7 @@ struct PanelLayoutEditor: View {
     @ObservedObject private var features = FeatureRuntime.shared
     @AppStorage(DefaultsKey.panelShowFanControl) private var showFanControl = true
     @AppStorage(DefaultsKey.brightnessControlEnabled) private var brightnessEnabled = false
+    @AppStorage(DefaultsKey.notchAgentsEnabled) private var agentsEnabled = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var order: [PanelSectionID] = PanelLayout.order
     @State private var dragging: PanelSectionID?
@@ -40,6 +41,7 @@ struct PanelLayoutEditor: View {
         }
         .onAppear { order = PanelLayout.order }
         .onChange(of: showFanControl) { _, _ in order = PanelLayout.order }
+        .onChange(of: agentsEnabled) { _, _ in order = PanelLayout.order }
     }
 
     /// The picture with its one-line caption under it.
@@ -99,6 +101,7 @@ struct PanelLayoutEditor: View {
             $0.isAvailable
                 && ($0 != .fanControl || showFanControl)
                 && ($0 != .brightness || brightnessEnabled)
+                && ($0 != .agents || agentsEnabled)
         }
     }
 
@@ -132,6 +135,7 @@ private extension PanelSectionID {
         case .controls: return text.sectionControls
         case .toggles: return text.sectionToggles
         case .wallpaper: return FeatureStrings.wallpaper(L10n.shared.language).panelDescription
+        case .agents: return FeatureStrings.notchAgents(L10n.shared.language).settingsDescription
         }
     }
 }

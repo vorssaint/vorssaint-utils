@@ -1278,7 +1278,7 @@ final class NotchService: ObservableObject {
         if !NotchFileToolsService.shared.offersMediaDrop { endFileDrop() }
         // Paused while the island is away, the section still stops at once
         // when it is turned off.
-        if !NotchAgentSupport.isEnabled() { AgentUsageService.shared.stop() }
+        if !NotchAgentSupport.serviceRuns() { AgentUsageService.shared.stop() }
         guard !suspended else {
             if session.canRunTimer { NotchTimerService.shared.syncWithPreferences() }
             else { NotchTimerService.shared.suspend() }
@@ -1384,7 +1384,7 @@ final class NotchService: ObservableObject {
         if shortcutRegistrationFailed { shortcutRegistrationFailed = false }
         NotchLyricsService.shared.stop()
         NotchFileToolsService.shared.stop()
-        AgentUsageService.shared.stop()
+        if !NotchAgentSupport.serviceRuns() { AgentUsageService.shared.stop() }
         guard running else { return }
         running = false
         NotchTimerService.shared.stop()
@@ -1406,7 +1406,7 @@ final class NotchService: ObservableObject {
         fallback?()
     }
 
-    private func tearDownPresentation() {
+    private func tearDownPresentation(pausesAgentsService: Bool = false) {
         cancelRelocation()
         screenRefreshWork?.cancel(); screenRefreshWork = nil
         stopAppFullscreenMonitoring()
@@ -1452,7 +1452,8 @@ final class NotchService: ObservableObject {
         NotchDownloadService.shared.stop()
         NotchCalendarService.shared.stop()
         NotchNotificationService.shared.stop()
-        AgentUsageService.shared.pause()
+        // Lock, sleep and a missing screen pause agents even for the panel alone; switching the island off does not.
+        if pausesAgentsService || !NotchAgentSupport.panelShows() || NotchAgentSupport.isEnabled() { AgentUsageService.shared.pause() }
         settingsSignature = ""
         expanded = false
         peeking = false
@@ -4250,7 +4251,7 @@ final class NotchService: ObservableObject {
         cancelCapture?()
         let fallback = captureFallback
         clearCapture()
-        tearDownPresentation()
+        tearDownPresentation(pausesAgentsService: true)
         NotchTimerService.shared.suspend()
         // The keys go back to the system while nothing can show them.
         if AppFeature.mixer.isAvailable { PreciseVolumeRollerService.shared.syncWithPreferences() }
@@ -4559,7 +4560,7 @@ final class NotchService: ObservableObject {
                 cancel?()
                 captureClose?()
                 clearCapture()
-                tearDownPresentation()
+                tearDownPresentation(pausesAgentsService: true)
                 // The keys go back to the system while nothing can show them.
                 if AppFeature.mixer.isAvailable { PreciseVolumeRollerService.shared.syncWithPreferences() }
                 if AppFeature.brightness.isAvailable { BrightnessService.shared.syncWithPreferences() }

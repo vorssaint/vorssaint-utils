@@ -147,7 +147,7 @@ enum NotchDestinationContract {
         var captureControlsExpansions = 0
         func expandCaptureControls() { captureControlsExpansions += 1 }
         func clearCapture() { captureControlsCancel = nil; captureClose = nil }
-        func tearDownPresentation() { expanded = false; presentationTearDowns += 1 }
+        func tearDownPresentation(pausesAgentsService: Bool = false) { expanded = false; presentationTearDowns += 1 }
     }
 
     static func run(_ suite: TestSuite) {

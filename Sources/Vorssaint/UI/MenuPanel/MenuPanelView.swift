@@ -86,6 +86,8 @@ struct MenuPanelView: View {
     @AppStorage(DefaultsKey.panelShowControls) private var showControls = true
     @AppStorage(DefaultsKey.panelShowToggles) private var showToggles = true
     @AppStorage(DefaultsKey.panelShowWallpaper) private var showWallpaper = true
+    @AppStorage(DefaultsKey.panelShowAgents) private var showAgents = true
+    @AppStorage(DefaultsKey.notchAgentsEnabled) private var agentsEnabled = false
     @AppStorage(DefaultsKey.panelSectionOrder) private var sectionOrderRaw = ""
     @State private var navigableContentHeight: CGFloat = 0
     @State private var metricContentHeight: CGFloat = 0
@@ -124,6 +126,8 @@ struct MenuPanelView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .menuPanelWillShow)) { _ in
             syncMonitorSampling()
+            // A popover left open behind the lock screen gets no onAppear on return.
+            if activeSection == .agents { AgentUsageService.shared.syncWithPreferences() }
         }
         .onDisappear {
             if !panelFocus.isSwitchingMetricAnchor {
@@ -305,6 +309,7 @@ struct MenuPanelView: View {
         case .controls: return 360
         case .toggles: return 420
         case .wallpaper: return 480
+        case .agents: return 560
         }
     }
 
@@ -348,6 +353,11 @@ struct MenuPanelView: View {
         case .controls: QuickControlsSection(collapsible: collapsible)
         case .toggles: QuickTogglesSection(collapsible: collapsible)
         case .wallpaper: if showWallpaper { WallpaperSection(collapsible: collapsible) }
+        case .agents:
+            // The popover keeps its host after closing, so agents joins only while it shows.
+            if showAgents, notchSize != nil || panelFocus.popoverIsVisible {
+                AgentsPanelSection(collapsible: collapsible)
+            }
         }
     }
 
@@ -365,7 +375,8 @@ struct MenuPanelView: View {
     /// what keeps the tabs refreshing when Settings flips one of them.
     private func isSectionVisible(_ id: PanelSectionID) -> Bool {
         _ = (showKeepAwake, showBrightness, brightnessEnabled, showMixer, showSystem, showNetwork,
-             showDisk, showPower, showFanControl, showUtilities, showControls, showToggles, showWallpaper)
+             showDisk, showPower, showFanControl, showUtilities, showControls, showToggles, showWallpaper,
+             showAgents, agentsEnabled)
         return PanelLayout.isVisibleInPanel(id)
     }
 

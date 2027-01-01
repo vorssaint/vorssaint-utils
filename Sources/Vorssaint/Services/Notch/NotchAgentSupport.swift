@@ -85,6 +85,20 @@ enum NotchAgentSupport {
             && NotchSupport.modules(in: defaults).contains(.agents)
     }
 
+    /// The menu panel tab shows the agents cards without the island: the
+    /// feature installed and switched on, and the tab not hidden.
+    /// `notchAgentsEnabled` is bool-read (registered default false, as in `sectionShows`); `panelShowAgents` keeps `?? true` to match `PanelLayout.isShown`.
+    static func panelShows(in defaults: UserDefaults = .standard) -> Bool {
+        AppFeature.notchAgents.isAvailable(in: defaults)
+            && defaults.bool(forKey: DefaultsKey.notchAgentsEnabled)
+            && (defaults.object(forKey: DefaultsKey.panelShowAgents) as? Bool ?? true)
+    }
+
+    /// Whether the usage service should run: either surface shows the cards.
+    static func serviceRuns(in defaults: UserDefaults = .standard) -> Bool {
+        isEnabled(in: defaults) || panelShows(in: defaults)
+    }
+
     static func providers(in defaults: UserDefaults = .standard) -> [AgentProvider] {
         AgentProvider.allCases.filter {
             defaults.object(forKey: key(for: $0)) as? Bool ?? true
@@ -99,6 +113,18 @@ enum NotchAgentSupport {
                 || (provider == .codex && hasCodexAccounts)
                 || (provider == .claude && hasClaudeAccount)
         }
+    }
+
+    /// The page's providers and their cards together, so a surface that only
+    /// asks which cards follow the period derives them the same way.
+    static func pageTiles(snapshot: AgentUsageSnapshot, codexAccountIDs: [String],
+                          claudeAccountID: String?, in defaults: UserDefaults = .standard)
+        -> (providers: [AgentProvider], tiles: [NotchAgentTile]) {
+        let pageProviders = pageProviders(snapshot: snapshot, hasCodexAccounts: !codexAccountIDs.isEmpty,
+                                          hasClaudeAccount: claudeAccountID != nil, in: defaults)
+        return (pageProviders, tiles(cards: cards(in: defaults), providers: pageProviders,
+                                     codexAccounts: codexAccountIDs, claudeAccount: claudeAccountID,
+                                     snapshot: snapshot))
     }
 
     static func key(for provider: AgentProvider) -> String {
@@ -212,13 +238,13 @@ enum NotchAgentSupport {
         defaults.object(forKey: DefaultsKey.notchAgentsPriceUpdates) as? Bool ?? true
     }
 
-    /// Whether anything shows or alerts on the plan limits: their alerts, the
-    /// live reading when it shows a limit, the resting island's allowance or,
-    /// while the AI page shows, its Limits card. Nothing asks for them otherwise.
+    /// Whether anything shows or alerts on the plan limits. Alerts and the
+    /// resting allowance count only while the island is enabled; the panel
+    /// Limits card still counts through `pageShown`. Nothing asks otherwise.
     static func limitsInUse(pageShown: Bool, in defaults: UserDefaults = .standard) -> Bool {
-        limitThreshold(in: defaults) != nil
+        (isEnabled(in: defaults) && limitThreshold(in: defaults) != nil)
             || (showsLiveActivity(in: defaults) && readout(in: defaults) == .limit)
-            || NotchSupport.idleContent(in: defaults) == .agents
+            || (isEnabled(in: defaults) && NotchSupport.idleContent(in: defaults) == .agents)
             || (pageShown && !hiddenCards(in: defaults).contains(.limits))
     }
 

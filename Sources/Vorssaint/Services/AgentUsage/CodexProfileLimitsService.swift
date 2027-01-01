@@ -55,7 +55,8 @@ final class CodexProfileLimitsService: ObservableObject {
     /// Checks waiting their turn. Those the person asked for still run after
     /// the page closes; the page's own wait for it to show again.
     private var waiting: [(id: String, asked: Bool)] = []
-    private var visible = false
+    private var visibleCount = 0
+    private var visible: Bool { visibleCount > 0 }
     /// A Terminal window's PATH, asked of the login shell only when the
     /// person checks again for a Codex that was not found, as on the Resets
     /// card: that runs their shell's startup files.
@@ -70,7 +71,7 @@ final class CodexProfileLimitsService: ObservableObject {
 
     /// Only while an account card can show: a hidden Limits card asks nothing.
     var isEnabled: Bool {
-        NotchAgentSupport.isEnabled(in: defaults) && NotchAgentSupport.showsCodexAccounts(in: defaults)
+        NotchAgentSupport.serviceRuns(in: defaults) && NotchAgentSupport.showsCodexAccounts(in: defaults)
     }
 
     /// Follows the saved homes and whether Codex is on. Asks only what is
@@ -101,15 +102,16 @@ final class CodexProfileLimitsService: ObservableObject {
 
     /// A Settings preview shows what is known without asking.
     func pageDidAppear(preview: Bool = false) {
-        if !preview { visible = true }
+        if !preview { visibleCount += 1 }
         synchronize()
     }
 
     /// A check under way finishes and keeps its time, so looking at the page
     /// again does not start it over.
     func pageDidDisappear() {
-        visible = false
+        visibleCount = max(0, visibleCount - 1)
         syncTimer()
+        guard !visible else { return }
         let dropped = Set(waiting.filter { !$0.asked }.map(\.id))
         guard !dropped.isEmpty else { return }
         waiting.removeAll { !$0.asked }
@@ -118,7 +120,7 @@ final class CodexProfileLimitsService: ObservableObject {
 
     /// The island is away, the section stops or Codex is off: nothing runs.
     func pause() {
-        visible = false
+        visibleCount = 0
         cancelChecks()
         syncTimer()
     }
