@@ -13,6 +13,7 @@ enum HarnessReaderContractTests {
         openCodeGolden(suite)
         copilotGolden(suite)
         cursorGolden(suite)
+        antigravityGolden(suite)
     }
 
     private static func line(_ json: String) -> Data { Data(json.utf8) }
@@ -166,5 +167,93 @@ enum HarnessReaderContractTests {
         suite.expect(reader.parse(end, state: &state, now: now)
                         == [.turnEnded(now, completed: true, duration: nil)] && !state.turnOpen,
                      "a Cursor turn_ended finishes its turn")
+    }
+
+    private static func antigravityGolden(_ suite: TestSuite) {
+        let now = Date(timeIntervalSince1970: 1_790_088_000)
+        var state = AgentLogState()
+        let path = "/Users/me/.gemini/antigravity/brain/conv-123/.system_generated/logs/transcript.jsonl"
+        AntigravityReader.adopt(path: path, into: &state)
+        suite.expect(state.session == "conv-123",
+                     "an Antigravity transcript path names the conversation session")
+
+        let ideRoot = AgentLogRoot(provider: .antigravity,
+                                   url: URL(fileURLWithPath: "/Users/me/.gemini/antigravity-ide/brain", isDirectory: true))
+        suite.expect(ideRoot.accepts("/Users/me/.gemini/antigravity-ide/brain/abc/.system_generated/logs/transcript.jsonl"),
+                     "Antigravity IDE transcript path is accepted")
+        let cliRoot = AgentLogRoot(provider: .antigravity,
+                                   url: URL(fileURLWithPath: "/Users/me/.gemini/antigravity-cli/brain", isDirectory: true))
+        suite.expect(cliRoot.accepts("/Users/me/.gemini/antigravity-cli/brain/cli-1/.system_generated/logs/transcript.jsonl"),
+                     "Antigravity CLI transcript path is accepted")
+        suite.expect(!ideRoot.accepts("/Users/me/.gemini/antigravity-ide/brain/abc/notes.md"),
+                     "non-transcript files under Antigravity brain are ignored")
+        suite.expect(AgentProvider.antigravity.reportsLimits,
+                     "Antigravity reports plan limits via the agy CLI")
+
+        let reader = AgentProvider.antigravity.reader
+        let userInput = line(#"{"type":"USER_INPUT","created_at":"2026-12-21T10:08:20Z","status":"DONE","step_index":0,"cwd":"/Users/me/code/my-app","content":"hello"}"#)
+        let began = reader.parse(userInput, state: &state, now: now)
+        let t0 = Date(timeIntervalSince1970: 1_797_847_700)
+        suite.expect(began == [.turnBegan(t0), .turnContext(model: "", project: "my-app")]
+                        && state.turnOpen && state.project == "my-app",
+                     "an Antigravity USER_INPUT opens a turn and extracts workspace project")
+
+        let toolStep = line(#"{"type":"PLANNER_RESPONSE","created_at":"2026-12-21T10:08:22Z","status":"DONE","step_index":1,"model":"gemini-helium-medium","input_tokens":1200,"cache_write_tokens":50,"cache_read_tokens":4000,"output_tokens":150,"thinking_tokens":40,"tool_calls":[{"name":"run_command"}]}"#)
+        let midEntries = reader.parse(toolStep, state: &state, now: now)
+        let usage = midEntries.compactMap { entry -> AgentUsageRecord? in
+            if case .usage(_, let record, _) = entry { return record }
+            return nil
+        }.first
+        suite.expect(usage?.provider == .antigravity && usage?.model == "gemini-helium-medium"
+                        && usage?.tokens.input == 1200 && usage?.tokens.cacheWrite == 50
+                        && usage?.tokens.cacheRead == 4000 && usage?.tokens.output == 150
+                        && usage?.tokens.reasoning == 40 && usage?.cost != nil && state.turnOpen,
+                     "an Antigravity tool step records token usage, API value and keeps the turn open")
+        let neonPrice = AgentPricing.price(for: "gemini-4-neon-medium")
+        suite.expect(neonPrice?.input == 3.0 && neonPrice?.output == 15.0 && neonPrice?.cacheRead == 0.15,
+                     "Gemini 4 Neon uses its published API fallback rate when absent from the price list")
+
+        let checkpoint = line(#"{"type":"CHECKPOINT","created_at":"2026-12-21T10:08:23Z","step_index":2,"model":"gemini-helium-medium","input_tokens":10,"output_tokens":5}"#)
+        let checkpointUsage = reader.parse(checkpoint, state: &state, now: now).compactMap { entry -> AgentUsageRecord? in
+            if case .usage(_, let record, _) = entry { return record }
+            return nil
+        }.first
+        suite.expect(checkpointUsage?.requests == 0 && checkpointUsage?.tokens.total == 15,
+                     "an Antigravity CHECKPOINT records tokens without inflating request count")
+
+        let generic = line(#"{"type":"GENERIC","created_at":"2026-12-21T10:08:24Z","status":"DONE","step_index":3,"content":"ok"}"#)
+        suite.expect(reader.parse(generic, state: &state, now: now).contains {
+            if case .turnActive = $0 { return true }; return false
+        } && state.turnOpen, "an Antigravity tool result keeps the turn active")
+
+        let finalStep = line(#"{"type":"PLANNER_RESPONSE","created_at":"2026-12-21T10:08:26Z","status":"DONE","step_index":4,"model":"gemini-helium-medium","input_tokens":300,"cache_read_tokens":5200,"output_tokens":200,"content":"done"}"#)
+        let endEntries = reader.parse(finalStep, state: &state, now: now)
+        let t3 = Date(timeIntervalSince1970: 1_797_847_706)
+        suite.expect(endEntries.contains {
+            if case .turnEnded(let date, let completed, _) = $0 { return date == t3 && completed }
+            return false
+        } && !state.turnOpen, "a final Antigravity PLANNER_RESPONSE finishes its turn")
+
+        let errorTurn = line(#"{"type":"USER_INPUT","created_at":"2026-12-21T10:09:00Z","step_index":5}"#)
+        _ = reader.parse(errorTurn, state: &state, now: now)
+        let errMsg = line(#"{"type":"ERROR_MESSAGE","created_at":"2026-12-21T10:09:05Z","step_index":6}"#)
+        suite.expect(reader.parse(errMsg, state: &state, now: now).contains {
+            if case .turnEnded(_, let completed, _) = $0 { return !completed }
+            return false
+        } && !state.turnOpen, "an Antigravity ERROR_MESSAGE closes an open turn as unfinished")
+
+        let quotaJSON = line(#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.8,"reset_time":"2026-12-26T10:34:34Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":0.82,"reset_time":"2026-12-21T15:08:21Z"}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-5h","window":"5h","remaining_fraction":1.0}]}]}}}"#)
+        let quotaNow = Date(timeIntervalSince1970: 1_797_850_000)
+        if case .success(let limits) = AgentAntigravityServer.parse(quotaJSON, now: quotaNow) {
+            let gemini5h = limits.windows.first { $0.id == "gemini-5h" }
+            let thirdParty = limits.windows.first { $0.id == "3p-5h" }
+            suite.expect(limits.provider == .antigravity && limits.source == .account
+                            && gemini5h?.kind == .session && gemini5h?.minutes == 300
+                            && gemini5h?.scope == nil && abs((gemini5h?.remainingFraction ?? 0) - 0.82) < 0.001
+                            && thirdParty?.scope == "Claude/GPT",
+                         "agy usage JSON parses primary Gemini 5h/weekly and scoped Claude/GPT quota windows")
+        } else {
+            suite.expect(false, "agy usage JSON should parse cleanly")
+        }
     }
 }

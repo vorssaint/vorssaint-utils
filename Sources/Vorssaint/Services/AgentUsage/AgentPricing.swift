@@ -266,11 +266,41 @@ enum AgentPricing {
     static func price(for model: String, in list: AgentPriceList = AgentPricing.list) -> AgentPrice? {
         let id = normalized(model)
         let table = id.hasPrefix("claude-") ? list.claude : list.codex
-        guard let match = table.filter({ matches(id, family: $0.id) })
+        if let match = table.filter({ matches(id, family: $0.id) })
+            .max(by: { $0.id.count < $1.id.count }) {
+            // A smaller, larger or specialized sibling the list does not name is
+            // priced very differently from its family; better no figure than a
+            // wrong one.
+            let rest = id.dropFirst(match.id.count)
+            if siblings.contains(where: { rest.contains($0) }) { return nil }
+            return match.price
+        }
+        return geminiFallbackPrice(for: id)
+    }
+
+    /// Standard published Google AI Studio / Vertex AI API rates (USD per 1M
+    /// tokens) used only when the active price list has no entry for a Gemini
+    /// model emitted by Antigravity.
+    private static let geminiFallbackModels: [AgentPriceList.Model] = [
+        .init(id: "gemini-helium", price: AgentPrice(input: 1.50, output: 7.50, cacheRead: 0.075,
+                                                     cacheWrite: 1.50, cacheWriteLong: 1.50)),
+        .init(id: "gemini-4-hydrogen", price: AgentPrice(input: 1.50, output: 7.50, cacheRead: 0.075,
+                                                         cacheWrite: 1.50, cacheWriteLong: 1.50)),
+        .init(id: "gemini-hydrogen", price: AgentPrice(input: 1.50, output: 7.50, cacheRead: 0.075,
+                                                       cacheWrite: 1.50, cacheWriteLong: 1.50)),
+        .init(id: "gemini-4-neon", price: AgentPrice(input: 3.00, output: 15.00, cacheRead: 0.15,
+                                                     cacheWrite: 3.00, cacheWriteLong: 3.00)),
+        .init(id: "gemini-neon", price: AgentPrice(input: 3.00, output: 15.00, cacheRead: 0.15,
+                                                   cacheWrite: 3.00, cacheWriteLong: 3.00)),
+        .init(id: "gemini-4-carbon", price: AgentPrice(input: 4.00, output: 20.00, cacheRead: 0.20,
+                                                       cacheWrite: 4.00, cacheWriteLong: 4.00)),
+        .init(id: "gemini-carbon", price: AgentPrice(input: 4.00, output: 20.00, cacheRead: 0.20,
+                                                     cacheWrite: 4.00, cacheWriteLong: 4.00)),
+    ]
+
+    private static func geminiFallbackPrice(for id: String) -> AgentPrice? {
+        guard let match = geminiFallbackModels.filter({ matches(id, family: $0.id) })
             .max(by: { $0.id.count < $1.id.count }) else { return nil }
-        // A smaller, larger or specialized sibling the list does not name is
-        // priced very differently from its family; better no figure than a
-        // wrong one.
         let rest = id.dropFirst(match.id.count)
         if siblings.contains(where: { rest.contains($0) }) { return nil }
         return match.price
