@@ -219,6 +219,9 @@ struct MenuBarMetricsPreview: View {
             Circle()
                 .fill(dotColor(pressure))
                 .frame(width: stacked ? 5.5 : 7.5, height: stacked ? 5.5 : 7.5)
+        case let .blockSpacer(width):
+            Color.clear
+                .frame(width: width, height: 1)
         case .separator:
             Text("│")
                 .font(.system(size: MenuBarRenderer.statusFontSize(stacked: stacked),
@@ -264,13 +267,14 @@ struct MenuBarMetricsPreview: View {
                                fraction: Double?,
                                style: MenuBarBlockStyle,
                                pressure: MemoryPressure?) -> some View {
-        let size = MenuBarRenderer.usageBarSize(style: style, showsPressure: pressure != nil)
+        let spacing = MenuBarMetricSpacing.current
+        let size = MenuBarRenderer.usageBarSize(style: style, showsPressure: pressure != nil, spacing: spacing)
         let barWidth: CGFloat = style == .readable ? 10 : 9
         let barHeight: CGFloat = style == .readable ? 20 : 18
         let innerHeight = barHeight - 4.2
         let clamped = fraction.map(MenuBarUsageBarSupport.clampedFraction)
 
-        return HStack(spacing: 2) {
+        return HStack(spacing: (style == .dense && spacing == .compact) ? 1.5 : 2) {
             VStack(spacing: -1.8) {
                 ForEach(Array(label.prefix(3).enumerated()), id: \.offset) { _, character in
                     Text(String(character))

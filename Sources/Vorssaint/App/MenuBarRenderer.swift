@@ -205,6 +205,7 @@ enum MenuBarSegment {
     case batteryBlock(percent: Int, isCharging: Bool, externalConnected: Bool,
                       warning: BatteryWarning = .none, style: MenuBarBlockStyle)
     case dot(MemoryPressure)
+    case blockSpacer(CGFloat)
     case separator
 }
 
@@ -298,8 +299,15 @@ enum MenuBarRenderer {
         rateBlockWidth(candidates: rateBlockReservedLines, style: style)
     }
 
-    static func usageBarSize(style: MenuBarBlockStyle, showsPressure: Bool) -> CGSize {
-        let baseWidth: CGFloat = style == .readable ? 21 : 19
+    static func usageBarSize(style: MenuBarBlockStyle,
+                             showsPressure: Bool,
+                             spacing: MenuBarMetricSpacing = .current) -> CGSize {
+        let baseWidth: CGFloat
+        if style == .readable {
+            baseWidth = 21
+        } else {
+            baseWidth = spacing == .compact ? 17 : 19
+        }
         return CGSize(width: baseWidth + (showsPressure ? 7 : 0),
                       height: style == .readable ? 22 : 20)
     }
@@ -616,8 +624,14 @@ enum MenuBarRenderer {
         }
         if let temperature {
             if !segments.isEmpty {
-                segments.append(.text(MenuBarSpacingSupport.blockGlue(readableStyle: style == .readable,
-                                                                      spacing: MenuBarMetricSpacing.current)))
+                let spacing = MenuBarMetricSpacing.current
+                if let width = MenuBarSpacingSupport.blockSpacerWidth(readableStyle: style == .readable,
+                                                                      spacing: spacing) {
+                    segments.append(.blockSpacer(width))
+                } else {
+                    segments.append(.text(MenuBarSpacingSupport.blockGlue(readableStyle: style == .readable,
+                                                                          spacing: spacing)))
+                }
             }
             segments.append(.metricBlock(label: temperatureLabel(label),
                                          value: temperature,
@@ -701,11 +715,16 @@ enum MenuBarRenderer {
     }
 
     private static func blockJoined(_ groups: [[MenuBarSegment]], style: MenuBarBlockStyle) -> [MenuBarSegment] {
-        let glue = MenuBarSpacingSupport.blockGlue(readableStyle: style == .readable,
-                                                   spacing: MenuBarMetricSpacing.current)
+        let spacing = MenuBarMetricSpacing.current
+        let glueSegment: MenuBarSegment
+        if let width = MenuBarSpacingSupport.blockSpacerWidth(readableStyle: style == .readable, spacing: spacing) {
+            glueSegment = .blockSpacer(width)
+        } else {
+            glueSegment = .text(MenuBarSpacingSupport.blockGlue(readableStyle: style == .readable, spacing: spacing))
+        }
         var segments: [MenuBarSegment] = []
         for group in groups {
-            if !segments.isEmpty { segments.append(.text(glue)) }
+            if !segments.isEmpty { segments.append(glueSegment) }
             segments.append(contentsOf: group)
         }
         return segments
@@ -753,6 +772,8 @@ enum MenuBarRenderer {
                                                      style: style))
             case let .dot(pressure):
                 result.append(NSAttributedString(string: "●", attributes: [.foregroundColor: nsColor(for: pressure)]))
+            case let .blockSpacer(width):
+                result.append(MenuBarSpacingSupport.spacerAttachment(width: width))
             case .separator:
                 result.append(NSAttributedString(string: " │ ",
                                                  attributes: [.foregroundColor: NSColor.tertiaryLabelColor]))
@@ -936,6 +957,7 @@ enum MenuBarRenderer {
                                            fraction: Double?,
                                            style: MenuBarBlockStyle,
                                            pressure: MemoryPressure?) -> NSImage {
+        let spacing = MenuBarMetricSpacing.current
         let innerSteps = style == .readable ? 17 : 15
         let fillLevel = fraction.map { MenuBarUsageBarSupport.fillLevel(for: $0, steps: innerSteps) }
         let fillColorHex = fraction.map {
@@ -943,14 +965,14 @@ enum MenuBarRenderer {
         } ?? "missing"
         let pressureKey = pressure.map(String.init(describing:)) ?? "none"
         let levelKey = fillLevel.map(String.init) ?? "missing"
-        let cacheKey = "usageBar|\(label)|\(levelKey)|\(fillColorHex)|\(style)|\(pressureKey)" as NSString
+        let cacheKey = "usageBar|\(label)|\(levelKey)|\(fillColorHex)|\(style)|\(spacing.rawValue)|\(pressureKey)" as NSString
         if let cached = blockImageCache.object(forKey: cacheKey) { return cached }
 
-        let size = usageBarSize(style: style, showsPressure: pressure != nil)
+        let size = usageBarSize(style: style, showsPressure: pressure != nil, spacing: spacing)
         let labelFont = NSFont.systemFont(ofSize: style == .readable ? 6.5 : 6.1, weight: .semibold)
         let labelAttributes = dynamicTextAttributes(font: labelFont)
         let labelWidth: CGFloat = style == .readable ? 6.5 : 6
-        let labelGap: CGFloat = 2
+        let labelGap: CGFloat = (style == .dense && spacing == .compact) ? 1.5 : 2
         let dotDiameter: CGFloat = pressure == nil ? 0 : (style == .readable ? 4.8 : 4.4)
         let dotGap: CGFloat = pressure == nil ? 0 : 2.2
         let barWidth: CGFloat = style == .readable ? 10 : 9
