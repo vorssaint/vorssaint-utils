@@ -358,6 +358,37 @@ enum FanControlPolicy {
         return levels.max()
     }
 
+    /// How fast the card's fan icon turns at full speed, in turns per second.
+    static let iconMaximumRevolutionsPerSecond = 2.0
+
+    /// The card's fan icon follows the fans' measured share of their maximum
+    /// speed: still at 0 RPM, and two turns a second at full speed.
+    static func iconRevolutionsPerSecond(fans: [FanControlFanReading]) -> Double {
+        iconRevolutionsPerSecond(readings: fans.map { ($0.actualRPM, $0.maximumRPM) })
+    }
+
+    /// Live speeds read without the helper carry no maxima. A fan's maximum
+    /// belongs to the hardware, so the helper's last report for that fan still
+    /// applies; a speed without one cannot set a pace and is left out.
+    static func iconRevolutionsPerSecond(fallbackSpeeds: [Double],
+                                         maxima fans: [FanControlFanReading]) -> Double {
+        let maxima = Dictionary(fans.map { ($0.index, $0.maximumRPM) },
+                                uniquingKeysWith: { first, _ in first })
+        return iconRevolutionsPerSecond(readings: fallbackSpeeds.enumerated().compactMap { index, speed in
+            maxima[index].map { (speed, $0) }
+        })
+    }
+
+    private static func iconRevolutionsPerSecond(readings: [(actual: Double, maximum: Double)]) -> Double {
+        let shares = readings.compactMap { reading -> Double? in
+            guard validReading(reading.actual), reading.maximum.isFinite,
+                  reading.maximum > 0 else { return nil }
+            return min(1, reading.actual / reading.maximum)
+        }
+        guard !shares.isEmpty else { return 0 }
+        return iconMaximumRevolutionsPerSecond * shares.reduce(0, +) / Double(shares.count)
+    }
+
     static func interpolatedCoolingLevel(points: [FanControlCurvePoint],
                                          temperature: Double) -> Int {
         guard let first = points.first, let last = points.last else {
