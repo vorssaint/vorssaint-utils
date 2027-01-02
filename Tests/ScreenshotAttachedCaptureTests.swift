@@ -118,6 +118,10 @@ enum ScreenshotAttachedCaptureTests {
                      && request?.configuration.height == whole.height
                      && request?.configuration.ignoreGlobalClipSingleWindow == true,
                      "a frozen window beyond one display requests the whole isolated surface")
+        _ = await Engine.captureIndependentWindow(1, scale: 2, requireFullFrame: true, includePointer: true)
+        suite.expect(SCScreenshotManager.requests.last?.configuration.showsCursor == true,
+                     "independent window fallback also requests the pointer")
+
         SCScreenshotManager.images[1] = solid(width: 120, height: 120, channel: 0)
         let partial = await Engine.captureIndependentWindow(1, scale: 2, requireFullFrame: true)
         SCScreenshotManager.images[1] = nil
@@ -219,7 +223,9 @@ enum ScreenshotAttachedCaptureTests {
                     provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
             }
             suite.expect(displayBytes != nil, "the display provider owns the source before capture")
-            let capture = await Engine.captureAttached(plan)
+            let capture = await Engine.captureAttached(plan, includePointer: layout == "placed")
+            suite.expect(SCScreenshotManager.requests.last?.configuration.showsCursor == (layout == "placed"),
+                         "filtered window capture honors the pointer preference")
             SCScreenshotManager.images = [:]
             guard let capture, capture.image.width == 32, capture.image.height == 16 else {
                 suite.expect(false, "the filtered display returns the complete \(layout) Retina crop")
@@ -234,11 +240,11 @@ enum ScreenshotAttachedCaptureTests {
         }
 
         let full = ScreenshotCapturePolicy.AttachedCapturePlan(windowIDs: [1], bounds: screen)
-        let unavailable = await Engine.captureAttached(full)
+        let unavailable = await Engine.captureAttached(full, includePointer: false)
         suite.expect(unavailable == nil, "an unavailable filtered display leaves the window fallback to answer")
         let whole = solid(width: width, height: height, channel: 0)
         SCScreenshotManager.images[1] = whole
-        let fullCapture = await Engine.captureAttached(full)
+        let fullCapture = await Engine.captureAttached(full, includePointer: false)
         suite.expect(fullCapture?.image === whole && fullCapture?.scale == 2,
                      "a window covering the full display reuses the acquired image")
 
@@ -249,7 +255,8 @@ enum ScreenshotAttachedCaptureTests {
             width: width, height: height, bitsPerComponent: 1, bitsPerPixel: 1, bytesPerRow: width / 8,
             space: palette, bitmapInfo: [], provider: CGDataProvider(data: indices as CFData)!,
             decode: nil, shouldInterpolate: false, intent: .defaultIntent)
-        let indexed = await Engine.captureAttached(.init(windowIDs: [1], bounds: CGRect(origin: .zero, size: size)))
+        let indexed = await Engine.captureAttached(
+            .init(windowIDs: [1], bounds: CGRect(origin: .zero, size: size)), includePointer: false)
         suite.expect(indexed?.image.colorSpace?.model == .indexed && indexed?.scale == 2
                      && indexed?.image.width == 32 && indexed?.image.height == 16
                      && indexed.map { rgba($0.image, x: 0, y: 0) } == [255, 0, 0, 255],
