@@ -3109,6 +3109,18 @@ enum SwitcherModelFeatureTests {
         suite.expect(transitionSource.contains("window.contentView?.appearance = targetAppearance")
                    && transitionSource.contains("NSAppearance(named: dark ? .darkAqua : .aqua)"),
                "the foreground content view uses a non-vibrant appearance when the glass backdrop is hosted in shadowPanel")
+        let shadowLevelCode = stripCommentLines((transitionSource
+            .components(separatedBy: "private func shadowPanelLevel(for window: NSWindow) -> NSWindow.Level {").last ?? "")
+            .components(separatedBy: "\n    }").first ?? "")
+        let makeShadowCode = stripCommentLines((transitionSource
+            .components(separatedBy: "private func makeShadowPanel(for window: NSWindow, cardScreenRect: CGRect) {").last ?? "")
+            .components(separatedBy: "\n    }").first ?? "")
+        suite.expect(shadowLevelCode.contains("if PanelSurface.popoverHostsFullSizeContent")
+                   && shadowLevelCode.contains("window.level.rawValue - 1")
+                   && makeShadowCode.contains("window.addChildWindow(panel, ordered: .below)")
+                   && makeShadowCode.contains("panel.orderFrontRegardless()")
+                   && transitionSource.contains("NSWindow.didMoveNotification"),
+               "pre-macOS 26 places shadowPanel one window level below the popover so WindowServer always composites it behind")
 
         let panelBodyCode: (String) -> String = { header in
             stripCommentLines((panelViewSource.components(separatedBy: header).last ?? "")

@@ -126,6 +126,7 @@ final class MenuPanelTransition {
     private var animatedFrame = CGRect.zero
     private var activeFrameRateRange = CAFrameRateRange.default
     private var resizeObserver: NSObjectProtocol?
+    private var moveObserver: NSObjectProtocol?
     private var borderView: MenuPanelBorderView?
     private var shadowPanel: NSPanel?
     private var cardHost: CALayer? { shadowPanel?.contentView?.layer }
@@ -144,6 +145,9 @@ final class MenuPanelTransition {
         displayLink?.invalidate()
         if let resizeObserver {
             NotificationCenter.default.removeObserver(resizeObserver)
+        }
+        if let moveObserver {
+            NotificationCenter.default.removeObserver(moveObserver)
         }
     }
 
@@ -173,6 +177,7 @@ final class MenuPanelTransition {
         if let content = window.contentView, let surface = content.superview {
             content.layoutSubtreeIfNeeded()
             surface.wantsLayer = true
+            surface.layoutSubtreeIfNeeded()
             let originalShadow = window.hasShadow
             window.hasShadow = false
             if let layer = surface.layer {
@@ -201,16 +206,14 @@ final class MenuPanelTransition {
                 borderView = border
 
                 var restoreChrome: [() -> Void] = []
-                if PanelSurface.popoverHostsFullSizeContent {
-                    for subview in surface.subviews where subview !== content && subview !== border {
-                        let wasHidden = subview.isHidden
-                        let oldAlpha = subview.alphaValue
-                        subview.isHidden = true
-                        subview.alphaValue = 0
-                        restoreChrome.append { [weak subview] in
-                            subview?.isHidden = wasHidden
-                            subview?.alphaValue = oldAlpha
-                        }
+                for subview in surface.subviews where subview !== content && subview !== border {
+                    let wasHidden = subview.isHidden
+                    let oldAlpha = subview.alphaValue
+                    subview.isHidden = true
+                    subview.alphaValue = 0
+                    restoreChrome.append { [weak subview] in
+                        subview?.isHidden = wasHidden
+                        subview?.alphaValue = oldAlpha
                     }
                 }
                 restoreMask = { [weak layer, weak window, weak content] in
@@ -243,6 +246,12 @@ final class MenuPanelTransition {
                         }
                     }
                 }
+                moveObserver = NotificationCenter.default.addObserver(
+                    forName: NSWindow.didMoveNotification, object: window, queue: nil
+                ) { [weak self, weak window, weak surface, weak layer] _ in
+                    guard Thread.isMainThread, let self, let window, let surface, let layer else { return }
+                    self.syncPanelChrome(window: window, surface: surface, surfaceLayer: layer)
+                }
             } else {
                 if animated { window.alphaValue = 0 }
                 restoreMask = { [weak window] in window?.hasShadow = originalShadow }
@@ -255,6 +264,7 @@ final class MenuPanelTransition {
         } else {
             pose = .open
             shadowPanel?.alphaValue = 1
+            cardHost?.opacity = 1
             cardHost?.transform = CATransform3DIdentity
             status.setIconDetached(linked)
             status.updateSlotArrow(flight: 1)
@@ -300,6 +310,10 @@ final class MenuPanelTransition {
         if let resizeObserver {
             NotificationCenter.default.removeObserver(resizeObserver)
             self.resizeObserver = nil
+        }
+        if let moveObserver {
+            NotificationCenter.default.removeObserver(moveObserver)
+            self.moveObserver = nil
         }
         status?.setIconDetached(false)
         awaitingDeparture = false
@@ -349,10 +363,23 @@ final class MenuPanelTransition {
 
     private func layerRect(for viewRect: CGRect, in surface: NSView, layer: CALayer) -> CGRect {
         guard surface.isFlipped != layer.isGeometryFlipped else { return viewRect }
+        let height = layer.bounds.height > 1 ? layer.bounds.height : surface.bounds.height
         return CGRect(x: viewRect.origin.x,
-                      y: layer.bounds.height - viewRect.maxY,
+                      y: height - viewRect.maxY,
                       width: viewRect.width,
                       height: viewRect.height)
+    }
+
+    private func shadowPanelLevel(for window: NSWindow) -> NSWindow.Level {
+        if PanelSurface.popoverHostsFullSizeContent {
+            return window.level
+        }
+        // On macOS 15 and earlier, `_NSPopoverWindow` is a child of the status
+        // bar window (level 25); another panel at the same level—whether added
+        // as a child window or ordered `.below`—can sort *above* the popover
+        // and bury its controls. Placing the backdrop one level lower guarantees
+        // WindowServer always composites it strictly behind the popover.
+        return NSWindow.Level(rawValue: window.level.rawValue - 1)
     }
 
     private func makeShadowPanel(for window: NSWindow, cardScreenRect: CGRect) {
@@ -366,7 +393,7 @@ final class MenuPanelTransition {
         panel.hidesOnDeactivate = false
         panel.animationBehavior = .none
         panel.collectionBehavior = [.fullScreenAuxiliary, .canJoinAllSpaces, .ignoresCycle]
-        panel.level = window.level
+        panel.level = shadowPanelLevel(for: window)
         panel.alphaValue = pose.opacity
         panel.appearance = window.appearance
         panel.contentView?.wantsLayer = true
@@ -388,7 +415,11 @@ final class MenuPanelTransition {
         glass.sizingOptions = []
         panel.contentView?.addSubview(glass)
         backdrop = glass
-        window.addChildWindow(panel, ordered: .below)
+        if PanelSurface.popoverHostsFullSizeContent {
+            window.addChildWindow(panel, ordered: .below)
+        } else {
+            panel.orderFrontRegardless()
+        }
         shadowPanel = panel
     }
 
@@ -409,12 +440,10 @@ final class MenuPanelTransition {
         borderView?.frame = card
         borderView?.layer?.borderColor = (dark ? NSColor.white.withAlphaComponent(0.16)
                                                : NSColor.black.withAlphaComponent(0.14)).cgColor
-        if PanelSurface.popoverHostsFullSizeContent {
-            let content = window.contentView
-            for subview in surface.subviews where subview !== content && subview !== borderView {
-                subview.isHidden = true
-                subview.alphaValue = 0
-            }
+        let content = window.contentView
+        for subview in surface.subviews where subview !== content && subview !== borderView {
+            subview.isHidden = true
+            subview.alphaValue = 0
         }
         if let shadowPanel {
             if shadowPanel.appearance?.name != window.appearance?.name {
@@ -425,6 +454,10 @@ final class MenuPanelTransition {
             let shadowFrame = cardScreenRect.insetBy(dx: -pad, dy: -pad)
             if shadowPanel.frame != shadowFrame {
                 shadowPanel.setFrame(shadowFrame, display: false)
+            }
+            if !PanelSurface.popoverHostsFullSizeContent {
+                let targetLevel = shadowPanelLevel(for: window)
+                if shadowPanel.level != targetLevel { shadowPanel.level = targetLevel }
             }
             let bounds = CGRect(origin: .zero, size: shadowFrame.size)
             let scale = window.backingScaleFactor
