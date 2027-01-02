@@ -2613,6 +2613,11 @@ enum NotchAgentTests {
         var mixed = short
         mixed.live.append(AgentLiveSession(id: "cursor", provider: .cursor, started: now, lastActivity: now,
                                            model: "", project: "", tokens: AgentTokens(), cost: 0))
+        for snapshot in [mixed, AgentUsageSnapshot()] {
+            suite.expect(NotchAgentSupport.stripReading(snapshot, readout: .cost, display: .remaining, showAPIValue: false, now: now)
+                            == NotchAgentSupport.stripReading(snapshot, readout: .tokens, display: .remaining, now: now),
+                         "hidden live costs fall back to the token reading including partial and empty samples")
+        }
         suite.expect(NotchAgentSupport.stripReading(mixed, readout: .cost, display: .remaining, now: now) == "≥ " + AgentFormat.cost(4.56)
                         && NotchAgentSupport.stripReading(mixed, readout: .tokens, display: .remaining, now: now) == "≥ " + AgentFormat.tokens(300),
                      "live totals show a lower bound when Cursor runs alongside a metered provider")
@@ -3254,6 +3259,25 @@ enum NotchAgentTests {
         let defaults = UserDefaults(suiteName: domain)!
         defaults.removePersistentDomain(forName: domain)
         defer { defaults.removePersistentDomain(forName: domain) }
+        let key = DefaultsKey.notchAgentsShowAPIValue
+        suite.expect(NotchAgentSupport.showsAPIValue(in: defaults)
+                        && Defaults.registeredDefaults[key] as? Bool == true && SettingsBackupSupport.exportKeys().contains(key),
+                     "API values are visible by default and the preference travels in backups")
+        for enabled in [false, true] {
+            defaults.set(enabled, forKey: key)
+            suite.expect(NotchAgentSupport.showsAPIValue(in: UserDefaults(suiteName: domain)!) == enabled,
+                         "a fresh preferences reader sees the saved API value choice")
+        }
+        for cost in [0.0, 4.56, 1234567.89] {
+            let totals = AgentTotals(tokens: AgentTokens(output: 42), cost: cost, unpriced: 1)
+            let text = FeatureStrings.notchAgents(.enUS)
+            let label = NotchAgentSupport.shareDescription("Model", totals: totals, text: text, showAPIValue: false)
+            suite.expect(label == "Model · " + text.tokens(AgentFormat.tokens(42)),
+                         "hidden share descriptions keep tokens without an amount, partial price note or trailing separator")
+            suite.expect(NotchAgentSupport.shareDescription("Model", totals: totals, text: text, showAPIValue: true)
+                            == text.costDescription(label + " · " + AgentFormat.cost(totals), partial: true),
+                         "showing values restores the amount and partial price note")
+        }
         for (key, value) in Defaults.registeredDefaults where key.hasPrefix("notch") { defaults.set(value, forKey: key) }
         for feature in AppFeature.allCases { defaults.set(true, forKey: feature.availabilityKey) }
         defaults.set(true, forKey: DefaultsKey.notchEnabled)

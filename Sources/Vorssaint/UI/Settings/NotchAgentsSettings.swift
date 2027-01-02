@@ -19,6 +19,7 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsLimitDisplay) private var limitDisplay = NotchAgentLimitDisplay.remaining.rawValue
     @AppStorage(DefaultsKey.notchAgentsLimitFocus) private var limitFocus = NotchAgentLimitFocus.mostUsed.rawValue
     @AppStorage(DefaultsKey.notchAgentsLiveActivity) private var liveActivity = true
+    @AppStorage(DefaultsKey.notchAgentsShowAPIValue) private var showAPIValue = true
     @AppStorage(DefaultsKey.notchAgentsReadout) private var readout = NotchAgentReadout.elapsed.rawValue
     @AppStorage(DefaultsKey.notchAgentsFinishAlert) private var finishAlert = true
     @AppStorage(DefaultsKey.notchAgentsFinishMinimum) private var finishMinimum = NotchAgentSupport.defaultFinishMinimum
@@ -79,6 +80,7 @@ struct NotchAgentsSettingsControls: View {
                 Text(text.resetsHelp).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            switchRow("dollarsign.circle", text.showAPIValue, isOn: $showAPIValue)
             SettingsChoiceRow(symbol: NotchAgentCard.limits.symbol, title: text.limitsAs, selection: $limitDisplay) {
                 Text(text.remaining).tag(NotchAgentLimitDisplay.remaining.rawValue)
                 Text(text.used).tag(NotchAgentLimitDisplay.used.rawValue)
@@ -95,13 +97,15 @@ struct NotchAgentsSettingsControls: View {
             Text(text.liveTitle).font(.subheadline.weight(.medium))
             switchRow("waveform.path.ecg", text.liveActivity, isOn: $liveActivity)
             if liveActivity {
-                SettingsMenuRow(symbol: "camera.metering.center.weighted", title: text.readout, selection: $readout) {
-                    ForEach(NotchAgentReadout.allCases) { option in
+                SettingsMenuRow(symbol: "camera.metering.center.weighted", title: text.readout, selection: Binding(
+                    get: { (NotchAgentReadout(rawValue: readout) ?? .elapsed).visible(showAPIValue: showAPIValue).rawValue },
+                    set: { readout = $0 })) {
+                    ForEach(NotchAgentReadout.allCases.filter { showAPIValue || $0 != .cost }) { option in
                         Text(text.readout(option)).tag(option.rawValue)
                     }
                 }
                 .padding(.leading, settingsRowTextInset)
-                NotchAgentStripSample(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
+                NotchAgentStripSample(readout: (NotchAgentReadout(rawValue: readout) ?? .elapsed).visible(showAPIValue: showAPIValue),
                                       display: NotchAgentLimitDisplay(rawValue: limitDisplay) ?? .remaining,
                                       focus: NotchAgentLimitFocus(rawValue: limitFocus) ?? .mostUsed,
                                       provider: claude ? .claude : codex ? .codex : opencode ? .opencode
@@ -170,7 +174,7 @@ struct NotchAgentsSettingsControls: View {
         // Cards and agents set the page's height, and the live reading the
         // closed island's width, which the island follows.
         .onChange(of: [cardOrder, hiddenCards, String(claude), String(codex), String(opencode), String(copilot),
-                       String(cursor), String(liveActivity), readout, limitDisplay, limitFocus]) { _, _ in
+                       String(cursor), String(liveActivity), String(showAPIValue), readout, limitDisplay, limitFocus]) { _, _ in
             NotchService.shared.syncWithPreferences()
         }
     }

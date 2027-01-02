@@ -5024,10 +5024,11 @@ final class NotchService: ObservableObject {
                 ?? text.readoutLimit
             }
         }
+        let showAPIValue = NotchAgentSupport.showsAPIValue()
         switch event {
         case .finished(let provider, let duration, let cost, _, _):
             show(NotchNotice(event: .agents, title: text.finished(provider.displayName),
-                             detail: [AgentFormat.duration(duration, locale: locale), cost > 0 ? AgentFormat.cost(cost) : ""]
+                             detail: [AgentFormat.duration(duration, locale: locale), showAPIValue && cost > 0 ? AgentFormat.cost(cost) : ""]
                                 .filter { !$0.isEmpty }.joined(separator: " · "),
                              symbol: provider.symbol, agent: provider))
             // After the notice, the companion cheers the finished task.
@@ -5043,9 +5044,9 @@ final class NotchService: ObservableObject {
                              detail: text.limitRenewed, symbol: "arrow.clockwise", agent: provider, mascot: .celebrate))
             reactMascot(.celebrate)
         case .budgetReached(let spent, _, let partial):
-            let amount = AgentFormat.cost(spent, partial: partial)
+            let amount = showAPIValue ? AgentFormat.cost(spent, partial: partial) : AgentFormat.percent(1, locale: locale)
             show(NotchNotice(event: .agents, title: text.budgetTitle, detail: amount, symbol: "dollarsign.circle.fill",
-                             accessibilityDetail: text.costDescription(amount, partial: partial)))
+                             accessibilityDetail: text.costDescription(amount, partial: showAPIValue && partial)))
         }
     }
 

@@ -98,9 +98,12 @@ enum NotchAgentLimitReadingTests {
             result.includeCursorActivity(missing)
             return result
         }
+        let domain = "com.vorssaint.tests.api-value." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
         func nodes<V: View>(_ view: V) -> [AnyObject] {
             let size = CGSize(width: 500, height: 140)
-            let host = NSHostingView(rootView: view.environment(\.locale, locale)
+            let host = NSHostingView(rootView: view.defaultAppStorage(defaults).environment(\.locale, locale)
                 .frame(width: size.width, height: size.height))
             window.contentView = host
             window.setContentSize(size)
@@ -191,6 +194,21 @@ enum NotchAgentLimitReadingTests {
             let reading = project + " · " + value
             suite.expect(readings.filter { $0 == reading }.count == 1,
                          "a token-ranked project announces its own cost coverage: \(project), got \(readings)")
+        }
+
+        for enabled in [false, true] {
+            defaults.set(enabled, forKey: DefaultsKey.notchAgentsShowAPIValue)
+            let models = nodes(NotchAgentShareCard(title: text.modelsCard, symbol: NotchAgentCard.models.symbol,
+                                                   shares: usage.models, byCost: usage.fullyPriced, text: text))
+            let label = "complete · " + tokens
+            suite.expect(announces(models, enabled ? label + " · " + AgentFormat.cost(2) : label),
+                         "model accessibility follows the API value preference and keeps the token count")
+            if !enabled {
+                let trend = nodes(NotchAgentTrendCard(snapshot: history, providers: [.cursor, .codex], period: .week,
+                                                      text: text, hovered: today))
+                let day = today.formatted(.dateTime.day().month(.abbreviated).locale(locale))
+                suite.expect(announces(trend, day + " · " + tokens), "hidden trend values announce the day and tokens only")
+            }
         }
     }
 

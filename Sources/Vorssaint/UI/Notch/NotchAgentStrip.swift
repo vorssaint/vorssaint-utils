@@ -11,6 +11,7 @@ struct NotchAgentStrip: View {
     /// Where the island draws it: its own strip as of the last update, or
     /// another display's when the island shows on every display.
     var displayGeometry: NotchGeometry? = nil
+    @AppStorage(DefaultsKey.notchAgentsShowAPIValue) private var showAPIValue = true
     @ObservedObject private var usage = AgentUsageService.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.notchAgentsReadout) private var readout = NotchAgentReadout.elapsed.rawValue
@@ -96,7 +97,8 @@ struct NotchAgentStrip: View {
         snapshot.live = live
         return NotchAgentSupport.stripReading(snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
                                               display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining,
-                                              focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed, now: now)
+                                              focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed,
+                                              showAPIValue: showAPIValue, now: now)
     }
 }
 
@@ -122,6 +124,7 @@ struct NotchAgentReadoutTimeline<Content: View>: View {
 /// no allowance is known.
 struct NotchAgentRestingWing: View {
     let leading: Bool
+    @AppStorage(DefaultsKey.notchAgentsShowAPIValue) private var showAPIValue = true
     @ObservedObject private var usage = AgentUsageService.shared
     @AppStorage(DefaultsKey.notchAgentsLimitDisplay) private var display = NotchAgentLimitDisplay.remaining.rawValue
     @AppStorage(DefaultsKey.notchAgentsLimitFocus) private var focus = NotchAgentLimitFocus.mostUsed.rawValue
@@ -152,7 +155,8 @@ struct NotchAgentRestingWing: View {
             if leading {
                 NotchAgentMark(provider: provider, size: 10)
             } else {
-                Text(AgentFormat.cost(snapshot, for: .today))
+                Text(showAPIValue ? AgentFormat.cost(snapshot, for: .today)
+                     : AgentFormat.tokens(snapshot.usage(.today).total.tokens.total))
                     .font(.system(size: 9, weight: .medium))
                     .monospacedDigit()
                     .lineLimit(1)

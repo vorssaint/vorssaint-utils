@@ -251,6 +251,7 @@ private struct NotchAgentAccount {
 }
 
 private struct NotchAgentLimitsCard: View {
+    @AppStorage(DefaultsKey.notchAgentsShowAPIValue) private var showAPIValue = true
     let provider: AgentProvider
     let snapshot: AgentUsageSnapshot
     let now: Date
@@ -421,15 +422,17 @@ private struct NotchAgentLimitsCard: View {
                         .font(.system(size: 9.5))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 2)
-                    Text(amount)
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .accessibilityLabel(text.costDescription(amount, partial: block.totals.hasPartialCost))
+                    if showAPIValue {
+                        Text(amount)
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .accessibilityLabel(text.costDescription(amount, partial: block.totals.hasPartialCost))
+                    }
                 }
                 NotchAgentMeter(value: length > 0 ? now.timeIntervalSince(block.start) / length : 0,
                                 tint: provider.tint, height: 4, dimmed: true)
             }
-            .help(text.costDescription(text.estimated, partial: block.totals.hasPartialCost))
+            .help(text.costDescription(text.estimated, partial: showAPIValue && block.totals.hasPartialCost))
             setUpLimits
         } else if provider == .claude {
             Text(text.noSession).font(.system(size: 10.5)).foregroundStyle(.secondary)
@@ -444,12 +447,14 @@ private struct NotchAgentLimitsCard: View {
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.white.opacity(0.85))
                         Spacer(minLength: 2)
-                        Text(amount)
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .accessibilityLabel(text.costDescription(amount, partial: todayUsage.hasPartialCost))
+                        if showAPIValue {
+                            Text(amount)
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                                .accessibilityLabel(text.costDescription(amount, partial: todayUsage.hasPartialCost))
+                        }
                     }
-                    .help(todayUsage.hasPartialCost ? text.partialCostNote : text.valueNote)
+                    .help(showAPIValue ? (todayUsage.hasPartialCost ? text.partialCostNote : text.valueNote) : text.period(.today))
                     HStack(spacing: 4) {
                         Text(AgentFormat.tokens(todayUsage.tokens.total))
                             .font(.system(size: 9.5))
@@ -514,6 +519,7 @@ private struct NotchAgentInlineLabel: LabelStyle {
 /// The period it covers is chosen in the island's top row, which the trend,
 /// models and projects follow too; the plan multiples take its place here.
 private struct NotchAgentSpendCard: View {
+    @AppStorage(DefaultsKey.notchAgentsShowAPIValue) private var showAPIValue = true
     let snapshot: AgentUsageSnapshot
     let providers: [AgentProvider]
     let period: AgentPeriod
@@ -525,33 +531,48 @@ private struct NotchAgentSpendCard: View {
         let amount = AgentFormat.cost(snapshot, for: period)
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 5) {
-                NotchAgentCardHeader(title: text.spendCard, symbol: NotchAgentCard.spend.symbol) {
-                    if period == .month { multiples(usage) }
+                NotchAgentCardHeader(title: showAPIValue ? text.spendCard : text.period(period),
+                                     symbol: showAPIValue ? NotchAgentCard.spend.symbol : "chart.bar") {
+                    if showAPIValue && period == .month { multiples(usage) }
                 }
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(amount)
-                        .font(.system(size: 22, weight: .medium, design: .rounded))
+                if showAPIValue {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(amount)
+                            .font(.system(size: 22, weight: .medium, design: .rounded))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Text(text.apiValue)
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(text.apiValue)
+                    .accessibilityValue(text.costDescription(amount, partial: partial))
+                    .help(partial ? text.partialCostNote : text.valueNote)
+                } else {
+                    Text(text.tokens(AgentFormat.tokens(usage.total.tokens.total)))
+                        .font(.system(size: 18, weight: .medium, design: .rounded))
                         .monospacedDigit()
-                        .contentTransition(.numericText())
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                    Text(text.apiValue)
-                        .font(.system(size: 9.5))
+                }
+                split(usage)
+                if showAPIValue {
+                    Text(footer(usage))
+                        .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                    Spacer(minLength: 0)
+                        .minimumScaleFactor(0.85)
+                        .help(text.saved(AgentFormat.cost(usage.total.savings)))
+                } else if let rate = usage.total.tokens.cacheHitRate, rate > 0 {
+                    Text(text.cached(AgentFormat.percent(rate)))
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(text.apiValue)
-                .accessibilityValue(text.costDescription(amount, partial: partial))
-                .help(partial ? text.partialCostNote : text.valueNote)
-                split(usage)
-                Text(footer(usage))
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .help(text.saved(AgentFormat.cost(usage.total.savings)))
             }
         }
     }
@@ -572,7 +593,7 @@ private struct NotchAgentSpendCard: View {
     }
 
     @ViewBuilder private func split(_ usage: AgentPeriodUsage) -> some View {
-        let byCost = usage.fullyPriced
+        let byCost = showAPIValue && usage.fullyPriced
         let parts = providers.map { usage.byProvider[$0]?.weight(byCost: byCost) ?? 0 }
         let total = parts.reduce(0, +)
         let shown = parts.filter { $0 > 0 }.count
@@ -607,6 +628,7 @@ private struct NotchAgentSpendCard: View {
 // MARK: Now
 
 private struct NotchAgentLiveCard: View {
+    @AppStorage(DefaultsKey.notchAgentsShowAPIValue) private var showAPIValue = true
     let snapshot: AgentUsageSnapshot
     let providers: [AgentProvider]
     let text: NotchAgentStrings
@@ -658,7 +680,7 @@ private struct NotchAgentLiveCard: View {
             if session.provider != .cursor {
                 Text([AgentPricing.displayName(session.model),
                       session.tokens.output > 0 ? text.written(AgentFormat.tokens(session.tokens.output)) : "",
-                      session.cost > 0 ? AgentFormat.cost(session.cost) : ""]
+                      showAPIValue && session.cost > 0 ? AgentFormat.cost(session.cost) : ""]
                         .filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.system(size: 9.5))
                     .foregroundStyle(.secondary)
@@ -687,6 +709,7 @@ private struct NotchAgentLiveCard: View {
 // MARK: Trend
 
 private struct NotchAgentTrendCard: View {
+    @AppStorage(DefaultsKey.notchAgentsShowAPIValue) private var showAPIValue = true
     let snapshot: AgentUsageSnapshot
     let providers: [AgentProvider]
     let period: AgentPeriod
@@ -699,7 +722,7 @@ private struct NotchAgentTrendCard: View {
     }
 
     var body: some View {
-        let byCost = snapshot.usage(period).fullyPriced
+        let byCost = showAPIValue && snapshot.usage(period).fullyPriced
         let caption = self.caption(byCost: byCost)
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 6) {
@@ -766,15 +789,17 @@ private struct NotchAgentTrendCard: View {
 // MARK: Models and projects
 
 private struct NotchAgentShareCard: View {
+    @AppStorage(DefaultsKey.notchAgentsShowAPIValue) private var showAPIValue = true
     let title: String
     let symbol: String
     let shares: [AgentShare]
     let byCost: Bool
+    private var usesCost: Bool { showAPIValue && byCost }
     let text: NotchAgentStrings
 
     var body: some View {
         let shown = Array(shares.prefix(3))
-        let peak = max(shown.map { $0.totals.weight(byCost: byCost) }.max() ?? 0, .leastNonzeroMagnitude)
+        let peak = max(shown.map { $0.totals.weight(byCost: usesCost) }.max() ?? 0, .leastNonzeroMagnitude)
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 6) {
                 NotchAgentCardHeader(title: title, symbol: symbol)
@@ -790,12 +815,10 @@ private struct NotchAgentShareCard: View {
     }
 
     private func row(_ share: AgentShare, peak: Double) -> some View {
-        let weight = share.totals.weight(byCost: byCost)
+        let weight = share.totals.weight(byCost: usesCost)
         let tint = share.provider?.tint ?? .white
         let tokens = AgentFormat.tokens(share.totals.tokens.total)
-        let amount = AgentFormat.cost(share.totals)
-        let reading = text.costDescription([share.name, text.tokens(tokens), amount].joined(separator: " · "),
-                                           partial: share.totals.hasPartialCost)
+        let reading = NotchAgentSupport.shareDescription(share.name, totals: share.totals, text: text, showAPIValue: showAPIValue)
         return HStack(spacing: 6) {
             Text(share.name)
                 .font(.system(size: 10.5, weight: .medium))
@@ -806,7 +829,7 @@ private struct NotchAgentShareCard: View {
                 .fill(tint.opacity(0.85))
                 .frame(width: max(3, 44 * weight / peak), height: 4)
                 .frame(width: 44, alignment: .leading)
-            Text(byCost ? amount : tokens)
+            Text(usesCost ? AgentFormat.cost(share.totals) : tokens)
                 .font(.system(size: 10, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
@@ -821,6 +844,7 @@ private struct NotchAgentShareCard: View {
 // MARK: Activity
 
 private struct NotchAgentActivityCard: View {
+    @AppStorage(DefaultsKey.notchAgentsShowAPIValue) private var showAPIValue = true
     let snapshot: AgentUsageSnapshot
     let text: NotchAgentStrings
     @State private var hovered: Date?
@@ -842,7 +866,7 @@ private struct NotchAgentActivityCard: View {
 
     var body: some View {
         let total = snapshot.historyTotal
-        let byCost = total.unpriced == 0
+        let byCost = showAPIValue && total.unpriced == 0
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 6) {
                 NotchAgentCardHeader(title: text.activityCard, symbol: NotchAgentCard.activity.symbol) {

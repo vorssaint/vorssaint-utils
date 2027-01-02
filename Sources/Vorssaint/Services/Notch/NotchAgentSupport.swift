@@ -36,6 +36,10 @@ enum NotchAgentReadout: String, CaseIterable, Identifiable {
     case elapsed, tokens, cost, limit
     var id: String { rawValue }
 
+    func visible(showAPIValue: Bool) -> Self {
+        self == .cost && !showAPIValue ? .tokens : self
+    }
+
     /// Tokens and cost change only with a new snapshot. Limits still need
     /// the clock: an allowance can renew, or show elapsed time while unknown.
     var advancesWithClock: Bool { self == .elapsed || self == .limit }
@@ -185,7 +189,8 @@ enum NotchAgentSupport {
     }
 
     static func readout(in defaults: UserDefaults = .standard) -> NotchAgentReadout {
-        NotchAgentReadout(rawValue: defaults.string(forKey: DefaultsKey.notchAgentsReadout) ?? "") ?? .elapsed
+        let value = NotchAgentReadout(rawValue: defaults.string(forKey: DefaultsKey.notchAgentsReadout) ?? "") ?? .elapsed
+        return value.visible(showAPIValue: showsAPIValue(in: defaults))
     }
 
     /// The shortest turn worth a notice when it ends; nil while those are off.
@@ -205,6 +210,16 @@ enum NotchAgentSupport {
     static func dailyBudget(in defaults: UserDefaults = .standard) -> Double? {
         let value = defaults.double(forKey: DefaultsKey.notchAgentsDailyBudget)
         return value.isFinite && value > 0 ? value : nil
+    }
+
+    static func showsAPIValue(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: DefaultsKey.notchAgentsShowAPIValue) as? Bool ?? true
+    }
+
+    static func shareDescription(_ name: String, totals: AgentTotals, text: NotchAgentStrings, showAPIValue: Bool) -> String {
+        let reading = name + " · " + text.tokens(AgentFormat.tokens(totals.tokens.total))
+        guard showAPIValue else { return reading }
+        return text.costDescription(reading + " · " + AgentFormat.cost(totals), partial: totals.hasPartialCost)
     }
 
     /// Whether the public price list may be downloaded once a day.
@@ -236,10 +251,11 @@ enum NotchAgentSupport {
     /// the person chose, or the time elapsed while that one is unknown.
     static func stripReading(_ snapshot: AgentUsageSnapshot, readout: NotchAgentReadout,
                              display: NotchAgentLimitDisplay, focus: NotchAgentLimitFocus = .mostUsed,
-                             now: Date) -> String {
+                             showAPIValue: Bool = true, now: Date) -> String {
         let live = snapshot.live
         func elapsed() -> String { AgentFormat.clock(now.timeIntervalSince(live.map(\.started).min() ?? now)) }
-        switch readout {
+        let reading = readout.visible(showAPIValue: showAPIValue)
+        switch reading {
         case .elapsed:
             return elapsed()
         case .tokens, .cost:
@@ -247,7 +263,7 @@ enum NotchAgentSupport {
             let partial = metered.count != live.count
             // What the agent wrote, the count its own window shows; the
             // context it reads again on every call is in the cost.
-            if readout == .tokens {
+            if reading == .tokens {
                 let tokens = metered.reduce(0) { $0 + $1.tokens.output }
                 let prefix = partial ? "≥ " : ""
                 return partial && tokens == 0 ? "—" : prefix + AgentFormat.tokens(tokens)
