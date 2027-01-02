@@ -10,7 +10,9 @@ struct MediaSettings: View {
     let host: MediaWorkspaceHost
 
     var body: some View {
-        MediaWorkspaceView(compact: false, host: host)
+        MediaWorkspaceView(compact: false, showsTitle: false, host: host)
+            .frame(maxWidth: 804)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding(16)
     }
 }
@@ -134,6 +136,7 @@ struct MediaWorkspaceView: View {
     private let host: MediaWorkspaceHost?
     private let acceptsDirectDrops: Bool
     private let preservesServiceState: Bool
+    private let showsTitle: Bool
     private let onContentHeightChange: ((CGFloat) -> Void)?
     private let onToolChange: (() -> Void)?
     private let scrollsContent: Bool
@@ -141,6 +144,7 @@ struct MediaWorkspaceView: View {
     init(compact: Bool, onClose: (() -> Void)? = nil,
          media: MediaService = .shared, initialInputs: [URL] = [],
          initialTool: MediaTool? = nil, preservesServiceState: Bool = false,
+         showsTitle: Bool = true,
          acceptsDirectDrops: Bool = true, workspace: MediaWorkspaceSelection? = nil,
          host: MediaWorkspaceHost? = nil,
          onContentHeightChange: ((CGFloat) -> Void)? = nil,
@@ -154,6 +158,7 @@ struct MediaWorkspaceView: View {
         self.initialTool = initialTool
         self.host = host
         self.preservesServiceState = preservesServiceState
+        self.showsTitle = showsTitle
         self.onContentHeightChange = onContentHeightChange
         self.onToolChange = onToolChange
         self.scrollsContent = scrollsContent
@@ -280,8 +285,10 @@ struct MediaWorkspaceView: View {
 
     private var header: some View {
         HStack(spacing: 9) {
-            Label(l10n.s.mediaName, systemImage: "photo.on.rectangle.angled")
-                .font(.system(size: compact ? 12 : 16, weight: .semibold))
+            if showsTitle {
+                Label(l10n.s.mediaName, systemImage: "photo.on.rectangle.angled")
+                    .font(.system(size: compact ? 12 : 16, weight: .semibold))
+            }
             Spacer(minLength: 0)
             Text(l10n.s.mediaLocalNote)
                 .font(.system(size: compact ? 9.5 : 11, weight: .medium))
@@ -401,6 +408,8 @@ struct MediaWorkspaceView: View {
                 }
                 .controlSize(.small)
                 .disabled(inputURLs.isEmpty || isRunning)
+                .help(inputURLs.isEmpty ? l10n.s.mediaErrorNoFile : l10n.s.mediaChooseOutput)
+                .accessibilityHint(inputURLs.isEmpty ? l10n.s.mediaErrorNoFile : "")
             }
             if selectedTool == .imageCompressor, inputURLs.count > 1 {
                 Toggle(imageText.saveInSubfolder, isOn: $imageSaveInSubfolder)
@@ -499,7 +508,8 @@ struct MediaWorkspaceView: View {
                 Label(actionTitle, systemImage: selectedTool == .textExtractor ? "text.viewfinder" : "play.fill")
             }
             .buttonStyle(.borderedProminent)
-            .disabled(inputURLs.isEmpty || serviceIsRunning)
+            .disabled(inputURLs.isEmpty || serviceIsRunning || isImportingVideo)
+            .accessibilityHint(inputURLs.isEmpty ? l10n.s.mediaDropHint : "")
 
             if selectedTool == .videoCompressor {
                 Button {
