@@ -226,7 +226,7 @@ enum NotchAgentSupport {
 
     /// A wing is never narrower than the music strip's, nor wide enough to
     /// crowd the menus beside the camera.
-    static let stripWingRange: ClosedRange<CGFloat> = 44...80
+    static let stripWingRange: ClosedRange<CGFloat> = 44...130
     /// Air between the camera and what sits beside it.
     static let stripCameraGap: CGFloat = 6
 
@@ -259,6 +259,18 @@ enum NotchAgentSupport {
                   let window = focusedLimit(snapshot.limits[provider], focus: focus, now: now) else { return elapsed() }
             return AgentFormat.percent(display == .used ? window.usedFraction : window.remainingFraction)
         }
+    }
+
+    static func showsProject(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: DefaultsKey.notchAgentsStripProject) as? Bool ?? true
+    }
+
+    /// The project beside the agents' marks: the one running longest, and how
+    /// many more sessions there are. Empty when left out or not known.
+    static func stripName(_ live: [AgentLiveSession], in defaults: UserDefaults = .standard) -> String {
+        guard showsProject(in: defaults), let first = live.min(by: { $0.started < $1.started }),
+              !first.project.isEmpty else { return "" }
+        return live.count > 1 ? first.project + " +\(live.count - 1)" : first.project
     }
 
     /// Settings must illustrate the selected reading even before any agent

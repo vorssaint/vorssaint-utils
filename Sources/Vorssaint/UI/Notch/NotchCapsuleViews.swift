@@ -443,6 +443,7 @@ struct NotchCapsuleAgentStrip: View {
     var displayGeometry: NotchGeometry? = nil
     @ObservedObject private var usage = AgentUsageService.shared
     @ObservedObject private var l10n = L10n.shared
+    @AppStorage(DefaultsKey.notchAgentsStripProject) private var showProject = true
     @AppStorage(DefaultsKey.notchAgentsReadout) private var readout = NotchAgentReadout.elapsed.rawValue
     @AppStorage(DefaultsKey.notchAgentsLimitDisplay) private var display = NotchAgentLimitDisplay.remaining.rawValue
     @AppStorage(DefaultsKey.notchAgentsLimitFocus) private var focus = NotchAgentLimitFocus.mostUsed.rawValue
@@ -461,6 +462,13 @@ struct NotchCapsuleAgentStrip: View {
         NotchCapsuleRow(size: size, geometry: displayGeometry ?? service.geometry) {
             HStack(spacing: CapsuleLayout.spacing) {
                 NotchCapsuleAgentMarks(providers: working)
+                if showProject, !NotchAgentSupport.stripName(live).isEmpty {
+                    Text(NotchAgentSupport.stripName(live))
+                        .font(Font(CapsuleLayout.readingFont as CTFont))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: CapsuleLayout.agentNameWidth, alignment: .leading)
+                }
                 NotchAgentReadoutTimeline(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed) { date in
                     let text = reading(at: date, live: live)
                     Text(text)
