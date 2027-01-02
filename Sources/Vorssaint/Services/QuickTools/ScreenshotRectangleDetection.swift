@@ -77,6 +77,14 @@ enum ScreenshotRectangleDetection {
         }
     }
 
+    static func preview(at point: CGPoint, in bounds: CGRect, window: [CGRect]?, display: [CGRect])
+        -> (rect: CGRect?, fromWindow: Bool) {
+        if let window, let hit = target(at: point, in: bounds, candidates: window) {
+            return (hit, true)
+        }
+        return (target(at: point, in: bounds, candidates: display), false)
+    }
+
     static func target(at point: CGPoint, in bounds: CGRect, candidates: [CGRect]) -> CGRect? {
         guard bounds.width > 0, bounds.height > 0, bounds.contains(point) else { return nil }
         let normalized = CGPoint(x: (point.x - bounds.minX) / bounds.width,

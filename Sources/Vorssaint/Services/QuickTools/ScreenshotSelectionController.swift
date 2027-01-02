@@ -1689,9 +1689,10 @@ private final class ScreenshotOverlayView: NSView {
            !pointerIsOverFullScreenControl(point) {
             if let window { detectRectangles(in: window) }
             let entry = window.flatMap { windowRectangles[$0.windowID] }
-            let candidates = entry?.rectangles ?? rectangleCandidates
-            previewRectangle = ScreenshotRectangleDetection.target(at: point, in: bounds, candidates: candidates)
-            if previewRectangle != nil { previewWindowSource = entry?.source }
+            let hit = ScreenshotRectangleDetection.preview(at: point, in: bounds,
+                                                           window: entry?.rectangles, display: rectangleCandidates)
+            previewRectangle = hit.rect
+            if hit.fromWindow { previewWindowSource = entry?.source }
         }
         hoveredWindow = previewRectangle == nil && highlightWindows && controller?.acceptsWindowClick == true
             ? window : nil

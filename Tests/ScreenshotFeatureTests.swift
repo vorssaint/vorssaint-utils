@@ -24,6 +24,14 @@ enum ScreenshotFeatureTests {
         suite.expect(ScreenshotRectangleDetection.target(
             at: CGPoint(x: 10, y: 10), in: screen, candidates: [desktop, nested]) == nil,
             "hover outside detected boxes leaves the ordinary picker available")
+        for candidates in [[], [CGRect(x: 0, y: 0, width: 0.1, height: 0.1)]] {
+            let hit = ScreenshotRectangleDetection.preview(at: CGPoint(x: 400, y: 350), in: screen,
+                                                            window: candidates, display: [nested])
+            suite.expect(hit.rect == detectedCrop && !hit.fromWindow, "window misses preserve display previews")
+        }
+        let windowHit = ScreenshotRectangleDetection.preview(at: CGPoint(x: 400, y: 350), in: screen,
+                                                              window: [nested], display: [desktop])
+        suite.expect(windowHit.rect == detectedCrop && windowHit.fromWindow, "window hits retain the window source")
         let upperLeft = ScreenshotRectangleDetection.resizeEdges(at: detectedCrop.origin, of: detectedCrop)
         suite.expect(ScreenshotRectangleDetection.resized(
             detectedCrop, toward: CGPoint(x: 230, y: 180), edges: upperLeft, within: screen)
