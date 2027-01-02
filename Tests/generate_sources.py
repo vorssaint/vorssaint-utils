@@ -511,6 +511,9 @@ def main():
               "    private func iconIsOnScreen("])
           + "}\n}\n")
     write("MenuPanelRecovery.swift", "import AppKit\nimport Foundation\n"
+          + "import QuartzCore\n"
+          + declaration("Sources/Vorssaint/App/MenuPanelTransition.swift", "enum MenuPanelGeometry")
+          + declaration("Sources/Vorssaint/App/MenuPanelTransition.swift", "struct MenuPanelPose")
           + "extension MenuPanelRecoveryTests {\nfinal class Host: Fixture {\n"
           + "".join(declaration(panel, prefix).replace("private ", "") for prefix in [
               "    private struct PanelAnchor", "    private func statusButtonMidX(",
@@ -526,6 +529,8 @@ def main():
               "    private func releasePanelResources(", "    private func anchorAfterForeignClose(",
               "    private func reopenPanelAfterForeignClose(", "    private func shouldDismissPopover(",
               "    private var popoverIsOpen:", "    private func showMetricPanel(",
+              "    private func togglePopover(", "    private func toggleMainPopover(",
+              "    private func reanchorMainPopover(",
               "    private func reanchorMetricPopover(", "    private func switchMetricPopover(",
               "    private func beginPanelActivationTracking(", "    private func updatePanelActivationSource(",
               "    private func endPanelActivationTracking(", "    private func returnActivation(",

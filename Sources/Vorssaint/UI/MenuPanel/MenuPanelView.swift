@@ -224,14 +224,14 @@ struct MenuPanelView: View {
         }
         .padding(12)
         .frame(width: 332, height: navigablePanelHeight)
-        .panelGlassSurface()
     }
 
     private var metricPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
             UpdateBanner()
                 .reportHeight($updateBannerHeight)
-            header
+            // A reading opened from the menu bar keeps the mark in its
+            // native cell. The detail already supplies its own title row.
 
             if let selectedMetric {
                 metricNavigationHeader(selectedMetric)
@@ -246,7 +246,6 @@ struct MenuPanelView: View {
         }
         .padding(12)
         .frame(width: 332, height: metricPanelHeight)
-        .panelGlassSurface()
     }
 
     /// The major sections in the user's saved order. Reading `sectionOrderRaw`
@@ -275,13 +274,17 @@ struct MenuPanelView: View {
         min(maxHeight, max(220, navigableScrollHeight + navigableChromeHeight))
     }
 
+    private var metricChromeHeight: CGFloat {
+        navigableChromeHeight - (MenuPanelAvatar.slot.height + 8 + 12)
+    }
+
     private var metricScrollHeight: CGFloat {
         let measured = metricContentHeight == 0 ? estimatedMetricContentHeight : metricContentHeight
-        return min(measured, max(80, maxHeight - navigableChromeHeight))
+        return min(measured, max(80, maxHeight - metricChromeHeight))
     }
 
     private var metricPanelHeight: CGFloat {
-        min(maxHeight, max(220, metricScrollHeight + navigableChromeHeight))
+        min(maxHeight, max(220, metricScrollHeight + metricChromeHeight))
     }
 
     private var navigableChromeHeight: CGFloat {
@@ -505,14 +508,39 @@ struct MenuPanelView: View {
     }
 }
 
+/// The transition measures this view after SwiftUI has placed the update banner.
+struct MenuPanelAvatar: NSViewRepresentable {
+    final class ImageView: NSImageView {}
+    let tint: NSColor
+
+    // The PNG is 640 × 324. Both SwiftUI and the flight need the displayed
+    // size, even when AppKit asks for the image view's intrinsic size.
+    static let slot = CGSize(width: 48, height: 28)
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: ImageView, context: Context) -> CGSize? {
+        Self.slot
+    }
+
+    func makeNSView(context: Context) -> ImageView {
+        let view = ImageView()
+        view.image = BrandMark.templateImage(width: Self.slot.width)
+        view.imageScaling = .scaleProportionallyUpOrDown
+        return view
+    }
+
+    func updateNSView(_ view: ImageView, context: Context) {
+        view.contentTintColor = tint
+    }
+}
+
 private struct MenuPanelHeader: View {
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var l10n = L10n.shared
 
     var body: some View {
         ZStack {
-            BrandMark(width: 48, tint: markTint)
-                .frame(height: 28)
+            MenuPanelAvatar(tint: NSColor(markTint))
+                .frame(width: MenuPanelAvatar.slot.width, height: MenuPanelAvatar.slot.height)
                 .accessibilityHidden(true)
 
             if AppInfo.isBeta {

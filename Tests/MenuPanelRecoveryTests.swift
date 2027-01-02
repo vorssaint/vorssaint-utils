@@ -147,6 +147,7 @@ enum MenuPanelRecoveryTests {
         let button: NSStatusBarButton? = NSStatusBarButton()
         var drawnPoint: CGPoint?
         func localPoint(_ point: CGPoint, on screen: NSScreen, in button: NSStatusBarButton) -> CGPoint? { drawnPoint }
+        func mainItemAnchorRect() -> NSRect? { button?.bounds }
         func setMicBadgeHeld(_ value: Bool) { held = value }
     }
     typealias MetricDetailKind = String
@@ -159,6 +160,7 @@ enum MenuPanelRecoveryTests {
     final class NotchService {
         static let shared = NotchService()
         var acceptsSystemFeedback = false
+        func openAppPanel(toggle: Bool) {}
         func showMetric(_ metric: String, fromMenuBar reading: MenuBarMetric) {}
     }
     final class MenuPanelFocus {
@@ -166,6 +168,7 @@ enum MenuPanelRecoveryTests {
         var activeMetric: String? = "network"
         var request: String?
         func focus(_ metric: String) { activeMetric = metric; request = metric }
+        func showNormalPanel() { activeMetric = nil; request = nil }
         var switching = false
         var popoverIsVisible = false
         func setSwitchingMetricAnchor(_ value: Bool) { switching = value }
@@ -220,9 +223,26 @@ enum MenuPanelRecoveryTests {
                 panelWindowNumber: panelWindowNumber, event: event, secondsSinceLastReopen: secondsSinceLastReopen)
         }
     }
+    final class Transition {
+        let motionEnabled = true
+        var linked = false
+        func lift(_ status: StatusController) {}
+        func present(_ window: NSWindow, status: StatusController,
+                     main: Bool, animated: Bool, tipX: CGFloat) { linked = main }
+        func reopen(_ window: NSWindow) -> Bool {
+            if linked { window.alphaValue = 1 }
+            return linked
+        }
+        func switchAnchor(main: Bool) { linked = main }
+        func dismiss(_ window: NSWindow, tipX: CGFloat, completion: @escaping () -> Void) {
+            NSAnimationContext.runAnimationGroup({ _ in window.alphaValue = 0 }, completionHandler: completion)
+        }
+        func reset() { linked = false }
+    }
     class Fixture {
+        let panelTransition = Transition()
         let popover = Popover()
-        let statusController = StatusController()
+        let statusController: StatusController! = StatusController()
         var popoverIsClosing = false
         var popoverCloseFadeSerial = 0
         var popoverIsFadingOut = false
@@ -296,6 +316,71 @@ enum MenuPanelRecoveryTests {
     }
 
     static func run(_ expect: (Bool, String) -> Void) {
+        let start = CGRect(x: 900, y: 1080, width: 26, height: 20)
+        let end = CGRect(x: 750, y: 984, width: 48, height: 28)
+        let open = MenuPanelPose.open
+        let closed = MenuPanelPose.closed
+        expect(closed.scale == 0.001, "closed pose starts from the 0.001 anchored scale")
+        expect(closed.iconFrame(from: start, to: end) == start && open.iconFrame(from: start, to: end) == end,
+               "the mark follows an off-center slot to the actual header")
+        let earlyOpen = closed.sample(opening: true, time: 0.05)
+        expect(earlyOpen.flight > 0 && earlyOpen.opacity > 0 && earlyOpen.scale > closed.scale,
+               "both the mark and card bloom immediately in unison")
+        let earlyClose = open.sample(opening: false, time: 0.2)
+        expect(earlyClose.opacity == 1 && earlyClose.scale < 1,
+               "the card stays solid during the initial suck-in before fading")
+        let halfClose = open.sample(opening: false, time: 0.5)
+        expect(halfClose.opacity > 0.2 && halfClose.scale > closed.scale && halfClose.scale < 1
+               && abs(halfClose.flight - (halfClose.scale - closed.scale) / (1 - closed.scale)) < 0.001,
+               "the card and mark stay synchronized while retracting back into the slot")
+        for i in 0...100 {
+            let t = CGFloat(i) / 100
+            let grow = closed.sample(opening: true, time: t)
+            let previous = closed.sample(opening: true, time: t - 0.01)
+            expect(grow.stretch == 0
+                   && grow.flight >= previous.flight && grow.flight <= 1
+                   && grow.scale >= previous.scale && grow.scale <= 1
+                   && grow.opacity >= previous.opacity && grow.opacity <= 1,
+                   "opening approaches the header and the full card without stretch or bounce")
+            let pull = open.sample(opening: false, time: t)
+            let prevPull = open.sample(opening: false, time: t - 0.01)
+            let reversed = pull.sample(opening: true, time: 0)
+            expect(reversed.iconFrame(from: start, to: end) == pull.iconFrame(from: start, to: end)
+                   && reversed.opacity == pull.opacity && reversed.scale == pull.scale, "reversal preserves both surfaces")
+            expect(pull.stretch == 0
+                   && pull.flight >= 0 && pull.flight <= 1 && pull.flight <= prevPull.flight
+                   && pull.scale >= closed.scale && pull.scale <= 1 && pull.scale <= prevPull.scale
+                   && pull.opacity >= 0 && pull.opacity <= 1 && pull.opacity <= prevPull.opacity,
+                   "closing retracts monotonically without stretch or bounce")
+        }
+        let bounds = CGRect(x: 0, y: 0, width: 332, height: 420)
+        let safe = bounds.insetBy(dx: 13, dy: 13)
+        expect(MenuPanelGeometry.cardContentRect(bounds: bounds, safeArea: .zero, fullSize: false) == bounds,
+               "an inset popover keeps the complete content while its safe area is pending")
+        expect(MenuPanelGeometry.cardContentRect(bounds: bounds, safeArea: .zero, fullSize: true) == nil,
+               "a full-size popover reserves its arrow gap until layout settles")
+        for fullSize in [false, true] {
+            expect(MenuPanelGeometry.cardContentRect(bounds: bounds, safeArea: safe, fullSize: fullSize) == safe,
+                   "the card tracks the published safe area in both popover layouts")
+            let stale = CGRect(x: 0, y: 0, width: 332, height: 480)
+            expect(MenuPanelGeometry.cardContentRect(bounds: bounds, safeArea: stale, fullSize: fullSize) == bounds,
+                   "a stale safe area cannot extend the backdrop past the controls during resize")
+        }
+        // The hosting view can change preferred height during the first frame.
+        // A combined status item can put the icon well off the panel center.
+        for height: CGFloat in [456, 426] {
+            let frame = CGRect(x: 685, y: 1082 - height, width: 358, height: height)
+            for flipped in [false, true] {
+                for anchor in [CGPoint.zero, CGPoint(x: 0.5, y: 0.5)] {
+                    let t = MenuPanelGeometry.transform(scale: 0.38, tipX: 934, frame: frame,
+                                                        anchor: anchor, flipped: flipped)
+                    let x = 249 - frame.width * anchor.x
+                    let y = ((flipped ? 0 : 1) - anchor.y) * height
+                    expect(abs(x * t.m11 + t.m41 - x) < 0.001 && abs(y * t.m22 + t.m42 - y) < 0.001,
+                           "the clicked tip stays fixed while the panel settles at height \(height)")
+                }
+            }
+        }
         func setup(corrected: Bool = false, present: Bool = true) -> Host {
             DispatchQueue.main = Queue(); NotificationCenter.default = Center(); NSAnimationContext.completions = []
             NSScreen.screens = [NSScreen()]; NSApp = Application(); NSWorkspace.shared = NSWorkspace()
@@ -311,6 +396,27 @@ enum MenuPanelRecoveryTests {
                    "panel presentation follows the actual show result")
             NSApp.currentEvent = event()
             return host
+        }
+        do {
+            let host = setup()
+            expect(host.panelTransition.linked, "the main button owns the header avatar")
+            host.showMetricPanel(for: MenuBarMetric(detailKind: "cpu"),
+                                 anchoredTo: host.statusController.button!,
+                                 anchorRect: host.statusController.button!.bounds)
+            expect(!host.panelTransition.linked && host.popover.isShown && host.popover.attempts == 1,
+                   "a metric restores the main icon without replaying the opening")
+        }
+        do {
+            let host = setup()
+            expect(host.panelTransition.linked, "the main button owns the header avatar")
+            host.reanchorMetricPopover(to: "cpu",
+                                       anchoredTo: host.statusController.button!,
+                                       anchorRect: host.statusController.button!.bounds)
+            close(host)
+            expect(host.panelTransition.linked, "finishPopoverClose defers reset while switching anchor")
+            DispatchQueue.main.drainDelayed()
+            expect(!host.panelTransition.linked && !host.statusController.held,
+                   "closing during the anchor-switch window still resets the panel transition")
         }
         func close(_ host: Host) {
             host.popover.isShown = false
@@ -641,13 +747,12 @@ enum MenuPanelRecoveryTests {
                    "direct reanchoring clears an old close without canceling an active fade \(fading)")
             DispatchQueue.main.drainDelayed()
             notifyCloses(host)
-            if fading {
-                NSAnimationContext.finish()
-            } else {
+            if !fading {
                 host.showMetricPanel(for: MenuBarMetric(detailKind: "cpu"),
                                      anchoredTo: host.statusController.button!,
                                      anchorRect: host.statusController.button!.bounds)
             }
+            NSAnimationContext.finish()
             expect(!host.popover.isShown && !host.monitors && !host.popoverIsClosing,
                    "a reanchored metric still closes on its second click or pending fade \(fading)")
         }
@@ -768,6 +873,17 @@ enum MenuPanelRecoveryTests {
             expect(host.popover.isShown && host.popover.attempts == 2 && ProcessUsageService.shared.releases == 0,
                    "the interrupted fade never closes the reopened panel")
         }
+        do {
+            let host = setup()
+            notifyCloses(host)
+            let window = host.popover.contentViewController!.view.window!
+            host.closePopoverNow(animated: true, reason: .statusItem, completion: nil)
+            host.showPopover()
+            NSAnimationContext.finish()
+            expect(host.popover.attempts == 1 && host.popover.isShown && !host.popoverIsClosing
+                   && !host.popoverIsFadingOut && !window.ignoresMouseEvents && host.panelTransition.linked,
+                   "a second click reverses the flight and defuses the stale close callback")
+        }
         for interruptFade in [false, true] {
             let host = setup(present: interruptFade)
             notifyCloses(host)
@@ -782,6 +898,9 @@ enum MenuPanelRecoveryTests {
             host.showMetricPanel(for: MenuBarMetric(detailKind: "cpu"),
                                      anchoredTo: host.statusController.button!,
                                      anchorRect: host.statusController.button!.bounds)
+            expect(!host.panelTransition.linked && host.popoverIsFadingOut,
+                   "a second metric click collapses only the panel")
+            NSAnimationContext.finish()
             expect(!host.popover.isShown && host.scheduledReanchors == 0,
                    "the next click on the same metric closes it with interrupted fade \(interruptFade)")
             NSAnimationContext.finish()
@@ -801,6 +920,27 @@ enum MenuPanelRecoveryTests {
             expect(host.popover.isShown && MenuPanelFocus.shared.activeMetric == "cpu"
                    && host.scheduledReanchors == 1,
                    "going back and clicking the same reading reopens its detail instead of closing the panel")
+        }
+        for usedBack in [true, false] {
+            let host = setup(present: false)
+            let button = host.statusController.button!
+            host.showMetricPanel(for: MenuBarMetric(detailKind: "cpu"), anchoredTo: button,
+                                 anchorRect: button.bounds)
+            if usedBack {
+                MenuPanelFocus.shared.clearMetricFocus()
+                host.panelTransition.switchAnchor(main: true) // AppDelegate's focus observer
+            } else {
+                host.toggleMainPopover()
+                expect(host.popover.isShown && !host.popoverIsClosing && host.panelTransition.linked
+                       && MenuPanelFocus.shared.activeMetric == nil,
+                       "clicking the icon from an active detail switches to the main header")
+            }
+            host.toggleMainPopover()
+            expect(host.popoverIsFadingOut && host.panelTransition.linked,
+                   "the first main icon click starts the linked close after Back: \(usedBack)")
+            NSAnimationContext.finish()
+            expect(!host.popover.isShown && !host.panelTransition.linked,
+                   "the animated close restores the icon without another click after Back: \(usedBack)")
         }
         for interruptFade in [false, true] {
             let (host, source) = trackingSetup()

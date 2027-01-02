@@ -135,11 +135,6 @@ extension View {
         modifier(PanelCardModifier(interactive: interactive, padded: padded))
     }
 
-    /// A restrained glass base where the popover hosts full-size content.
-    /// Inset content uses the popover's native material; see PanelGlassSurface.
-    func panelGlassSurface() -> some View {
-        background(PanelGlassSurface())
-    }
 }
 
 private struct PanelCardModifier: ViewModifier {
@@ -166,42 +161,23 @@ private struct PanelCardModifier: ViewModifier {
     }
 }
 
-private struct PanelGlassSurface: View {
+/// The menu's backdrop is hosted separately from the controls so AppKit
+/// can sample the desktop while the foreground scales.
+struct PanelGlassSurface: View {
+    let radius: CGFloat
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.notchPresentation) private var notchPresentation
-    @Environment(\.notchGlassSurface) private var notchGlassSurface
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = false
 
     var body: some View {
-        // AppKit hands the hosted panel a safe area for the popover's border and
-        // arrow, so a surface that stopped at the panel would leave the tip in the
-        // plain system material. The panel content keeps that inset and never sits
-        // under the arrow; only this background bleeds into it. The popover clips
-        // it to its own balloon, so the surface is a plain rectangle: rounding would
-        // expose the system material at the corners, while stroking would duplicate
-        // the outline AppKit already draws. Before macOS 26, inset content uses
-        // the native popover material alone: a separate rounded card cannot
-        // follow the balloon's corners and leaves a second outline (#2225).
-        if notchPresentation {
-            Rectangle().fill(notchGlassSurface ? Color.clear : .black)
-        } else if PanelSurface.popoverHostsFullSizeContent {
-            surface.ignoresSafeArea()
-        } else {
-            Color.clear
-        }
-    }
-
-    @ViewBuilder
-    private var surface: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
 #if compiler(>=6.2)
         if #available(macOS 26.0, *), liquidGlassEnabled, !reduceTransparency {
             Rectangle()
                 .fill(Color.clear)
-                .glassEffect(.regular, in: Rectangle())
+                .glassEffect(.regular, in: shape)
                 .overlay(
-                    Rectangle()
-                        .fill(PanelSurface.baseFill(for: colorScheme).opacity(colorScheme == .light ? 0.35 : 0.45))
+                    shape.fill(colorScheme == .light ? Color.white.opacity(0.38) : Color.black.opacity(0.48))
                 )
         } else {
             standardSurface
@@ -213,9 +189,10 @@ private struct PanelGlassSurface: View {
 
     @ViewBuilder
     private var standardSurface: some View {
-        Rectangle()
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        shape
             .fill(.regularMaterial)
-            .overlay(Rectangle().fill(PanelSurface.baseFill(for: colorScheme)))
+            .overlay(shape.fill(PanelSurface.baseFill(for: colorScheme)))
     }
 }
 
@@ -229,10 +206,21 @@ struct BrandMark: View {
     var width: CGFloat
     var tint: Color = .white
 
-    private static let mark: NSImage? = {
+    static let mark: NSImage? = {
         guard let url = Bundle.main.url(forResource: "BrandMark", withExtension: "png") else { return nil }
         return NSImage(contentsOf: url)
     }()
+
+    /// Template-configured copy sized to the given width, falling back to a system circle.
+    static func templateImage(width: CGFloat) -> NSImage? {
+        let image = (mark?.copy() as? NSImage)
+            ?? NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
+        if let image, image.size.width > 0 {
+            image.size = CGSize(width: width, height: width * image.size.height / image.size.width)
+            image.isTemplate = true
+        }
+        return image
+    }
 
     var body: some View {
         if let mark = Self.mark {
