@@ -1571,6 +1571,7 @@ private struct SystemAlertVolumeControl: View {
     let accentRevision: Int
     let glassEnabled: Bool
     @Binding var editingVolumeID: String?
+    @State private var hostVisible = false
     @ObservedObject private var volume = SystemAlertVolumeModel.shared
     @ObservedObject private var l10n = L10n.shared
 
@@ -1615,7 +1616,9 @@ private struct SystemAlertVolumeControl: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .task {
+        .background(WindowVisibilityReader { hostVisible = $0 })
+        .task(id: hostVisible) {
+            guard hostVisible else { return }
             while !Task.isCancelled {
                 await volume.refresh()
                 try? await Task.sleep(for: .seconds(2))
