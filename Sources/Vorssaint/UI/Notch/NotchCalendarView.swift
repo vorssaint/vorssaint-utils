@@ -388,20 +388,106 @@ private struct NotchCalendarEventRow: View {
     var join: (() -> Void)? = nil
     let open: () -> Void
     @Environment(\.colorSchemeContrast) private var contrast
+    @State private var expanded = false
+    @State private var fullNotesHeight: CGFloat = 0
+    @State private var shownNotesHeight: CGFloat = 0
+    @AppStorage(DefaultsKey.notchCalendarNotes) private var showsNotes = true
+
+    private var canExpandNotes: Bool {
+        NotchCalendarSupport.notesCanExpand(fullHeight: fullNotesHeight,
+                                           shownHeight: shownNotesHeight, expanded: expanded)
+    }
+
+    private func notesHeightReader(_ height: Binding<CGFloat>) -> some View {
+        GeometryReader { proxy in
+            Color.clear
+                .onAppear { height.wrappedValue = proxy.size.height }
+                .onChange(of: proxy.size.height) { _, value in height.wrappedValue = value }
+        }
+    }
+
+    private var dateLabel: some View {
+        Group {
+            if event.allDay {
+                Text(text.allDay)
+            } else if Calendar.current.isDate(event.start, inSameDayAs: day)
+                        && Calendar.current.isDate(event.end.addingTimeInterval(-1), inSameDayAs: day) {
+                Text(event.start, format: .dateTime.hour().minute())
+                    + Text(" · ") + Text(event.end, format: .dateTime.hour().minute())
+            } else {
+                Text(event.start, format: .dateTime.day().month(.abbreviated).hour().minute())
+                    + Text(" → ") + Text(event.end, format: .dateTime.day().month(.abbreviated).hour().minute())
+            }
+        }
+    }
+
+    private var notesView: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(event.notes)
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.7))
+                .lineLimit(expanded ? nil : 3)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(notesHeightReader($shownNotesHeight))
+                .background(alignment: .top) {
+                    Text(event.notes)
+                        .font(.system(size: 11))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .hidden()
+                        .background(notesHeightReader($fullNotesHeight))
+                }
+            if canExpandNotes {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() }
+                } label: {
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(maxWidth: .infinity, minHeight: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.white.opacity(0.6))
+                .accessibilityLabel(expanded ? text.showLess : text.showMore)
+            }
+        }
+    }
 
     private var ongoing: Bool { !event.allDay && event.start <= now && event.end > now }
     private var ended: Bool { event.end <= now }
 
     var body: some View {
-        Button(action: open) { card }
-            .buttonStyle(NotchButtonStyle(cornerRadius: 11, lifts: false))
-            .help(text.openCalendar)
-            .accessibilityHint(text.openCalendar)
-            .modifier(NotchCalendarEventMenu(chosen: countdown, text: text, choose: choose, join: join,
-                                             openInCalendar: open))
+        card
     }
 
     private var card: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button(action: open) { eventDetails }
+                .buttonStyle(NotchButtonStyle(cornerRadius: 11, lifts: false))
+                .help(text.openCalendar)
+                .accessibilityHint(text.openCalendar)
+                .modifier(NotchCalendarEventMenu(chosen: countdown, text: text, choose: choose, join: join,
+                                                 openInCalendar: open))
+            if showsNotes, !event.notes.isEmpty { notesView }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 12)
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2).fill(event.color.color)
+                .frame(width: 3)
+                .accessibilityHidden(true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(event.color.color.opacity(ongoing ? 0.2 : 0.1),
+                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(.white.opacity(contrast == .increased ? 0.5 : ongoing ? 0.16 : 0.05), lineWidth: 0.75)
+        }
+        .clipped()
+    }
+
+    private var eventDetails: some View {
         VStack(alignment: .leading, spacing: 4) {
             if ongoing || isNext {
                 Text(ongoing ? text.ongoing : text.next)
@@ -414,20 +500,8 @@ private struct NotchCalendarEventRow: View {
                 .foregroundStyle(.white.opacity(ended ? 0.65 : 1))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Group {
-                    if event.allDay {
-                        Text(text.allDay)
-                    } else if Calendar.current.isDate(event.start, inSameDayAs: day)
-                                && Calendar.current.isDate(event.end.addingTimeInterval(-1), inSameDayAs: day) {
-                        Text(event.start, format: .dateTime.hour().minute())
-                            + Text(" · ") + Text(event.end, format: .dateTime.hour().minute())
-                    } else {
-                        Text(event.start, format: .dateTime.day().month(.abbreviated).hour().minute())
-                            + Text(" → ") + Text(event.end, format: .dateTime.day().month(.abbreviated).hour().minute())
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                // The mark of an event chosen to count down on its own.
+                dateLabel
+                    .fixedSize(horizontal: false, vertical: true)
                 if countdown == true {
                     Image(systemName: "timer")
                         .accessibilityLabel(text.countdown)
@@ -447,21 +521,6 @@ private struct NotchCalendarEventRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 12)
-        .overlay(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 2).fill(event.color.color)
-                .frame(width: 3)
-                .accessibilityHidden(true)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(event.color.color.opacity(ongoing ? 0.2 : 0.1),
-                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(.white.opacity(contrast == .increased ? 0.5 : ongoing ? 0.16 : 0.05), lineWidth: 0.75)
-        }
-        .clipped()
     }
 }
 

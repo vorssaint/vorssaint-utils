@@ -22,7 +22,7 @@ enum NotchCalendarRestartTests {
             return Self.authorization.value == .fullAccess
         }
 
-        func read(interval: DateInterval, excluded: Set<String>) -> [NotchCalendarEvent] {
+        func read(interval: DateInterval, excluded: Set<String>, includeNotes: Bool) -> [NotchCalendarEvent] {
             guard hasFullAccess else { return [] }
             let now = Date()
             return [NotchCalendarEvent(id: "meeting", title: "Meeting", calendar: "Work",

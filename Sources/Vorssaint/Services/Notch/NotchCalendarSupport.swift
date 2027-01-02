@@ -29,6 +29,7 @@ struct NotchCalendarEvent: Equatable, Identifiable, Sendable {
     /// How a countdown chosen from the event's menu remembers it; see
     /// `NotchCalendarSupport.countdownKey`.
     var countdownKey = ""
+    var notes = ""
 }
 
 /// What the closed island counts down to: an event's start or, while the
@@ -66,6 +67,10 @@ struct NotchCalendarChoice: Equatable, Identifiable, Sendable {
 enum NotchCalendarSupport {
     /// How long before its end the event under way counts down.
     static let timeLeftLeadTime: TimeInterval = 60 * 60
+
+    static func notesCanExpand(fullHeight: CGFloat, shownHeight: CGFloat, expanded: Bool) -> Bool {
+        expanded || fullHeight > shownHeight + 1
+    }
 
     /// Minutes before a start the countdown appears; the settings menu
     /// offers the presets, and any stored value is held to the range.
