@@ -204,6 +204,15 @@ enum NotchAgentLimitReadingTests {
             suite.expect(announces(models, enabled ? label + " · " + AgentFormat.cost(2) : label),
                          "model accessibility follows the API value preference and keeps the token count")
             if !enabled {
+                let ranked = (1...4).map { count in
+                    AgentShare(id: String(count), name: "Model \(count)", provider: .opencode,
+                               totals: AgentTotals(tokens: AgentTokens(output: count), cost: Double(5 - count)))
+                }
+                let top = nodes(NotchAgentShareCard(title: text.modelsCard, symbol: NotchAgentCard.models.symbol,
+                                                    shares: ranked, byCost: true, text: text))
+                suite.expect(announces(top, "Model 4 · " + text.tokens(AgentFormat.tokens(4)))
+                                && !announces(top, "Model 1 · " + text.tokens(AgentFormat.tokens(1))),
+                             "the three visible models are selected by tokens when prices are hidden")
                 let trend = nodes(NotchAgentTrendCard(snapshot: history, providers: [.cursor, .codex], period: .week,
                                                       text: text, hovered: today))
                 let day = today.formatted(.dateTime.day().month(.abbreviated).locale(locale))

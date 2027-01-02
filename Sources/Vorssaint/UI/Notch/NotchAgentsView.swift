@@ -677,11 +677,8 @@ private struct NotchAgentLiveCard: View {
             // Tokens the agent wrote, as its own window counts them; every
             // call also reads the whole context again, which the tooltip and
             // the cost include.
-            if session.provider != .cursor {
-                Text([AgentPricing.displayName(session.model),
-                      session.tokens.output > 0 ? text.written(AgentFormat.tokens(session.tokens.output)) : "",
-                      showAPIValue && session.cost > 0 ? AgentFormat.cost(session.cost) : ""]
-                        .filter { !$0.isEmpty }.joined(separator: " · "))
+            if let detail = NotchAgentSupport.liveDetail(session, text: text, showAPIValue: showAPIValue) {
+                Text(detail)
                     .font(.system(size: 9.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -798,7 +795,9 @@ private struct NotchAgentShareCard: View {
     let text: NotchAgentStrings
 
     var body: some View {
-        let shown = Array(shares.prefix(3))
+        // Fully priced shares arrive in cost order. Rank by the visible metric before taking the top three.
+        let ranked = byCost && !showAPIValue ? AgentUsageSummary.sorted(shares, byCost: false) : shares
+        let shown = Array(ranked.prefix(3))
         let peak = max(shown.map { $0.totals.weight(byCost: usesCost) }.max() ?? 0, .leastNonzeroMagnitude)
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 6) {

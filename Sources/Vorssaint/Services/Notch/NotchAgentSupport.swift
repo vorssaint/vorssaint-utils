@@ -216,6 +216,14 @@ enum NotchAgentSupport {
         defaults.object(forKey: DefaultsKey.notchAgentsShowAPIValue) as? Bool ?? true
     }
 
+    static func liveDetail(_ session: AgentLiveSession, text: NotchAgentStrings, showAPIValue: Bool) -> String? {
+        guard session.provider != .cursor else { return nil }
+        var parts = [AgentPricing.displayName(session.model)].filter { !$0.isEmpty }
+        if session.tokens.output > 0 { parts.append(text.written(AgentFormat.tokens(session.tokens.output))) }
+        if showAPIValue && session.cost > 0 { parts.append(AgentFormat.cost(session.cost)) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     static func shareDescription(_ name: String, totals: AgentTotals, text: NotchAgentStrings, showAPIValue: Bool) -> String {
         let reading = name + " · " + text.tokens(AgentFormat.tokens(totals.tokens.total))
         guard showAPIValue else { return reading }

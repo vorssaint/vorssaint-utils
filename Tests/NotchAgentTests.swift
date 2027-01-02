@@ -2613,6 +2613,12 @@ enum NotchAgentTests {
         var mixed = short
         mixed.live.append(AgentLiveSession(id: "cursor", provider: .cursor, started: now, lastActivity: now,
                                            model: "", project: "", tokens: AgentTokens(), cost: 0))
+        let emptyDetail = AgentLiveSession(id: "empty", provider: .opencode, started: now, lastActivity: now,
+                                           model: "", project: "", tokens: AgentTokens(), cost: 1)
+        let strings = FeatureStrings.notchAgents(.enUS)
+        suite.expect(NotchAgentSupport.liveDetail(emptyDetail, text: strings, showAPIValue: false) == nil
+                        && NotchAgentSupport.liveDetail(emptyDetail, text: strings, showAPIValue: true) == AgentFormat.cost(1),
+                     "a cost-only session has no empty detail line while hidden")
         for snapshot in [mixed, AgentUsageSnapshot()] {
             suite.expect(NotchAgentSupport.stripReading(snapshot, readout: .cost, display: .remaining, showAPIValue: false, now: now)
                             == NotchAgentSupport.stripReading(snapshot, readout: .tokens, display: .remaining, now: now),
