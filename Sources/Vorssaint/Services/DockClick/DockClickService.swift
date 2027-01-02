@@ -160,9 +160,10 @@ final class DockClickService {
             return Unmanaged.passUnretained(event)
         }
 
-        // A Dock Preview panel can dip into the Dock's edge band; those clicks
-        // belong to its cards, not to the icons underneath.
-        guard !DockPreviewService.shared.panelCovers(axPoint: point) else {
+        // A Dock Preview panel or the second Dock can dip into the Dock's edge
+        // band; those clicks are theirs, not for the icons underneath.
+        guard !DockPreviewService.shared.panelCovers(axPoint: point),
+              !(AppFeature.secondDock.isAvailable && SecondDockService.shared.covers(axPoint: point)) else {
             return Unmanaged.passUnretained(event)
         }
 
