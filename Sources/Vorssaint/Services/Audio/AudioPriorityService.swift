@@ -236,7 +236,7 @@ final class AudioPriorityService: ObservableObject {
                 tier: outputTier))
         } else {
             storeOutputPriorityUIDs(MixerRoutingSupport.rebindingAirPlayOutputs(
-                outputPriorityUIDs,
+                USBOutputIdentity.rebind(outputPriorityUIDs, connected: outputs.map(\.uid)),
                 connected: outputs.map { (uid: $0.uid, name: $0.name, isAirPlay: $0.isAirPlay) },
                 storedNames: deviceNames))
             unplacedOutputUIDs.subtract(outputPriorityUIDs)

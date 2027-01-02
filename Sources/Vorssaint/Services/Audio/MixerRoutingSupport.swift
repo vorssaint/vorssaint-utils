@@ -3,6 +3,72 @@
 
 import CoreAudio
 import Foundation
+import IOKit
+
+/// AppleUSBAudio uses the USB location in place of a missing serial number.
+/// Never treat a shared product name alone as evidence of a port change.
+enum USBOutputIdentity {
+    struct Endpoint: Hashable {
+        let vendor: String
+        let product: String
+        let streams: String
+    }
+
+    private static func parse(_ uid: String) -> (Endpoint, UInt32)? {
+        let parts = uid.components(separatedBy: ":")
+        guard parts.count == 5, parts[0] == "AppleUSBAudioEngine",
+              !parts[1].isEmpty, parts[1] != "Unknown Manufacturer", !parts[2].isEmpty,
+              (7...8).contains(parts[3].count), parts[3].allSatisfy({ $0.isHexDigit }),
+              let location = UInt32(parts[3], radix: 16), location != 0,
+              !parts[4].isEmpty, parts[4].components(separatedBy: ",").allSatisfy({ UInt32($0) != nil })
+        else { return nil }
+        return (Endpoint(vendor: parts[1], product: parts[2], streams: parts[4]), location)
+    }
+
+    static func rebind(_ saved: [String], connected: [String],
+                       verified: (Endpoint, UInt32) -> Bool = uniqueSeriallessDevice) -> [String] {
+        let live = Set(connected)
+        guard saved.contains(where: { !live.contains($0) && $0.hasPrefix("AppleUSBAudioEngine:") })
+        else { return saved }
+        func groups(_ ids: [String]) -> [Endpoint: [String]] {
+            var result: [Endpoint: [String]] = [:]
+            for id in ids {
+                if let (key, _) = parse(id) { result[key, default: []].append(id) }
+            }
+            return result
+        }
+        let known = groups(saved), available = groups(connected)
+        return saved.map { old in
+            guard !live.contains(old), let (key, _) = parse(old), known[key]?.count == 1,
+                  let matches = available[key], matches.count == 1,
+                  let current = matches.first, let (_, location) = parse(current),
+                  verified(key, location) else { return old }
+            return current
+        }
+    }
+
+    private static func uniqueSeriallessDevice(_ key: Endpoint, location: UInt32) -> Bool {
+        guard let matching = IOServiceMatching("IOUSBHostDevice") else { return false }
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else { return false }
+        defer { IOObjectRelease(iterator) }
+        var found = false
+        while case let device = IOIteratorNext(iterator), device != 0 {
+            defer { IOObjectRelease(device) }
+            func property(_ name: String) -> Any? {
+                IORegistryEntryCreateCFProperty(device, name as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+            }
+            guard property("USB Product Name") as? String == key.product,
+                  property("USB Vendor Name") as? String == key.vendor else { continue }
+            guard !found, (property("locationID") as? NSNumber)?.uint32Value == location,
+                  (property("iSerialNumber") as? NSNumber)?.intValue == 0,
+                  property("USB Serial Number") == nil else { return false }
+            found = true
+        }
+        return found && IOIteratorIsValid(iterator) != 0
+    }
+}
+
 
 struct MixerInputRouteResolution: Equatable {
     let effectiveUID: String?

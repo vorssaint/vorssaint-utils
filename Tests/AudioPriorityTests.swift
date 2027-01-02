@@ -6,6 +6,28 @@ import Foundation
 
 enum AudioPriorityTests {
     static func run(_ suite: TestSuite) {
+        let oldDAC = "AppleUSBAudioEngine:Vendor:Converter:8331410:1"
+        let newDAC = "AppleUSBAudioEngine:Vendor:Converter:8331200:1"
+        let verify: (USBOutputIdentity.Endpoint, UInt32) -> Bool = { _, location in location == 0x8331200 }
+        let usbRanked = ["headphones", oldDAC, "speakers"]
+        let expected = ["headphones", newDAC, "speakers"]
+        suite.expect(USBOutputIdentity.rebind(usbRanked, connected: [newDAC], verified: verify) == expected,
+                     "a verified USB port change preserves the output rank")
+        suite.expect(USBOutputIdentity.rebind(expected, connected: [newDAC], verified: verify) == expected,
+                     "repeated device refreshes are stable")
+        for live in [[], [oldDAC, newDAC], [newDAC + ",2"], [newDAC, "AppleUSBAudioEngine:Vendor:Converter:8331100:1"]] {
+            suite.expect(USBOutputIdentity.rebind(usbRanked, connected: live, verified: verify) == usbRanked,
+                         "missing, ambiguous or different USB endpoints retain their saved positions")
+        }
+        suite.expect(USBOutputIdentity.rebind(usbRanked, connected: [newDAC], verified: { _, _ in false }) == usbRanked,
+                     "serial-bearing devices and unavailable registry data fail closed")
+        let duplicate = usbRanked + [newDAC]
+        suite.expect(USBOutputIdentity.rebind(duplicate, connected: [newDAC], verified: verify) == duplicate,
+                     "never collapse two intentionally ranked devices")
+        let serial = ["AppleUSBAudioEngine:Vendor:Converter:SERIAL123:1"]
+        suite.expect(USBOutputIdentity.rebind(serial, connected: [newDAC], verified: verify) == serial,
+                     "serial-based UIDs stay intact")
+
         let available: Set<String> = ["speakers", "display"]
         suite.expect(MixerRoutingSupport.firstAvailablePriorityDeviceUID(
             orderedUIDs: ["offline", "display", "speakers"],
