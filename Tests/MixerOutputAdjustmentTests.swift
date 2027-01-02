@@ -39,6 +39,9 @@ enum MixerOutputAdjustmentContract {
         static var quantizes: ((Float32) -> Float32?)?
         static var supportsScalarConversion = true
         static var requiresQuantizedKeys = false
+        /// The audio plug-in that publishes the device. USB hardware on Apple's
+        /// driver has an Apple one; the default stands for a vendor's driver.
+        static var plugIn: String? = "com.example.driver"
         static var scalarWrites = 0
         static var queries: [Float32] = []
         static var uptime: TimeInterval = 0
@@ -58,6 +61,7 @@ enum MixerOutputAdjustmentContract {
             quantizes = nil
             supportsScalarConversion = true
             requiresQuantizedKeys = false
+            plugIn = "com.example.driver"
             scalarWrites = 0
             queries = []
             uptime = 0
