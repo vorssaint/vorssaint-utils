@@ -7,6 +7,14 @@ import Foundation
 
 /// Every UserDefaults key used by the app, in one place.
 enum DefaultsKey {
+    static let settingsSidebarFavorites = "settingsSidebarFavorites"
+    static let settingsSidebarOrder = "settingsSidebarOrder"
+    static let settingsSidebarSort = "settingsSidebarSort"
+    static let settingsSidebarUsage = "settingsSidebarUsage"
+    static let featureHubLayout = "featureHubLayout"
+    static let featureHubCategoryFilter = "featureHubCategoryFilter"
+    static let featureHubStatusFilter = "featureHubStatusFilter"
+    static let featureHubSortOrder = "featureHubSortOrder"
     static let language = "appLanguage"                   // AppLanguage.rawValue
     static let appearance = "appAppearance"               // AppAppearance.rawValue
     static let liquidGlassEnabled = "liquidGlassEnabled"  // Liquid Glass in windows and panels on macOS 26+
@@ -346,6 +354,8 @@ enum DefaultsKey {
     static let keyboardDebounceEnabled = "keyboardDebounceEnabled"
     static let keyboardDebounceWindowMs = "keyboardDebounceWindowMs"
     static let keyboardDebounceKeyWindows = "keyboardDebounceKeyWindows" // comma-separated keyCode:ms
+    static let keyboardRemappingEnabled = "keyboardRemappingEnabled"
+    static let keyboardRemappingRules = "keyboardRemappingRules" // JSON-encoded KeyboardRemappingRule array
     static let panelUtilityCleaning = "panelUtilityCleaning"
     static let cleaningModeKeepScreenVisible = "cleaningModeKeepScreenVisible"
     static let panelUtilityURLCleaner = "panelUtilityURLCleaner"
@@ -1676,6 +1686,8 @@ enum Defaults {
         DefaultsKey.keyboardDebounceEnabled: false,
         DefaultsKey.keyboardDebounceWindowMs: defaultKeyboardDebounceWindowMs,
         DefaultsKey.keyboardDebounceKeyWindows: "",
+        DefaultsKey.keyboardRemappingEnabled: false,
+        DefaultsKey.keyboardRemappingRules: "[]",
         DefaultsKey.panelUtilityCleaning: true,
         DefaultsKey.cleaningModeKeepScreenVisible: false,
         DefaultsKey.panelUtilityURLCleaner: true,
