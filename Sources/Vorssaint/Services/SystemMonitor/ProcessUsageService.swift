@@ -35,7 +35,9 @@ struct ProcessUsage: Identifiable, Equatable {
 
 /// Answers "which apps are eating this resource?" for the panel's System
 /// section. CPU and GPU come from cumulative per-process counters sampled as
-/// deltas; memory uses `ps` to rank candidates before reading kernel footprint.
+/// deltas; memory enumerates kernel physical footprint via libproc with `ps`
+/// RSS as a fallback for processes libproc refuses to inspect (e.g. other
+/// users' system daemons).
 /// Helper processes are consolidated under the app responsible for them, so one
 /// app shows up once instead of as a pile of helper rows.
 final class ProcessUsageService {
@@ -504,24 +506,75 @@ final class ProcessUsageService {
         cacheLock.unlock()
 
         let sampleStartedAt: UInt64? = AppFeature.killProcess.isAvailable ? mach_absolute_time() : nil
-        let result = Shell.run("/bin/ps", ["-Aceo", "pid,rss,comm", "-m"])
-        // ps enumerates and ranks the candidates; rss (KiB) is only the
-        // fallback value. The figure shown is the kernel's physical
-        // footprint, the same one Activity Monitor's Memory column uses —
-        // rss counts shared and purgeable pages and over-reports (issue #174).
-        let rows = result.status == 0
-            ? groupedByApp(parsePS(result.output, maxRows: rawProcessRowLimit(for: limit)) { (Double($0) ?? 0) * 1024 }
-                .map { row in
-                    guard let footprint = Self.physicalFootprint(of: row.pid) else { return row }
-                    return ProcessUsage(pid: row.pid, name: row.name, value: footprint)
-                }, sampleStartedAt: sampleStartedAt)
-            : nil
+        // Enumerate every visible process via libproc instead of ranking with
+        // `ps -m` and capping rows: macOS `ps -m` overflows when sorting RSS
+        // above 2 GiB (pushing heavy processes to the bottom), and high
+        // Metal/compressed footprints can have tiny RSS. Keep an unsorted
+        // `ps` snapshot strictly as a fallback name/RSS source for other
+        // users' processes where `proc_pid_rusage` is denied (EPERM).
+        let footprints = Self.memoryFootprintsPerPid()
+        let result = Shell.run("/bin/ps", ["-Aceo", "pid,rss,comm"])
+        let psRows = result.status == 0 ? Self.parsePSMemoryRows(result.output) : []
+        let rows: [ProcessUsage]?
+        if footprints.isEmpty && result.status != 0 {
+            rows = nil
+        } else {
+            rows = groupedByApp(Self.mergeMemorySamples(footprints: footprints, psRows: psRows),
+                                sampleStartedAt: sampleStartedAt)
+        }
         return finishMemory(rows, limit: limit)
     }
 
-    /// The kernel's physical memory footprint of a process, readable for any
-    /// process without special privileges. Returns nil when the process died
-    /// between the ps snapshot and this call.
+    /// Physical memory footprint in bytes for every process visible to
+    /// libproc, mirroring `cpuTimePerPid()`.
+    static func memoryFootprintsPerPid() -> [pid_t: Double] {
+        let estimatedCount = max(1, Int(proc_listallpids(nil, 0)))
+        var pids = [pid_t](repeating: 0, count: estimatedCount + 64)
+        let count = pids.withUnsafeMutableBytes { buffer in
+            proc_listallpids(buffer.baseAddress, Int32(buffer.count))
+        }
+        guard count > 0 else { return [:] }
+
+        var perPid: [pid_t: Double] = [:]
+        perPid.reserveCapacity(Int(count))
+        for pid in pids.prefix(min(Int(count), pids.count)) where pid > 0 {
+            if let footprint = Self.physicalFootprint(of: pid) {
+                perPid[pid] = footprint
+            }
+        }
+        return perPid
+    }
+
+    /// Merges libproc physical footprints with unsorted `ps` rows. Footprints
+    /// always win for a PID (preserving the `ps` command name as fallback);
+    /// `ps` rows without a readable footprint (e.g. root/WindowServer EPERM)
+    /// are retained with their RSS fallback.
+    static func mergeMemorySamples(footprints: [pid_t: Double],
+                                   psRows: [ProcessUsage]) -> [ProcessUsage] {
+        var namesByPid: [pid_t: String] = [:]
+        namesByPid.reserveCapacity(psRows.count)
+        for row in psRows where namesByPid[row.pid] == nil {
+            namesByPid[row.pid] = row.name
+        }
+
+        var merged: [ProcessUsage] = []
+        merged.reserveCapacity(footprints.count + psRows.count)
+        for (pid, footprint) in footprints where footprint > 0 {
+            merged.append(ProcessUsage(pid: pid,
+                                       name: namesByPid[pid] ?? "pid \(pid)",
+                                       value: footprint))
+        }
+        for row in psRows {
+            if let footprint = footprints[row.pid], footprint > 0 {
+                continue
+            }
+            merged.append(row)
+        }
+        return merged
+    }
+
+    /// The kernel's physical memory footprint of a process. Returns nil when
+    /// the process exited or `proc_pid_rusage` refused access.
     private static func physicalFootprint(of pid: pid_t) -> Double? {
         var info = rusage_info_current()
         let status = withUnsafeMutablePointer(to: &info) { pointer in
@@ -533,24 +586,20 @@ final class ProcessUsageService {
         return Double(info.ri_phys_footprint)
     }
 
-    /// Lines look like "  437  12.5 WindowServer" (value column varies).
-    private func parsePS(_ output: String, maxRows: Int, transform: (String) -> Double) -> [ProcessUsage] {
+    /// Parses all rows of `ps -Aceo pid,rss,comm` (rss in KiB -> bytes).
+    /// Lines look like "  437  12345 WindowServer".
+    static func parsePSMemoryRows(_ output: String) -> [ProcessUsage] {
         var rows: [ProcessUsage] = []
         for line in output.split(separator: "\n").dropFirst() {
             let columns = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
             guard columns.count == 3, let pid = pid_t(columns[0]) else { continue }
-            let value = transform(String(columns[1]))
+            let value = (Double(columns[1]) ?? 0) * 1024
             guard value > 0 else { continue }
             rows.append(ProcessUsage(pid: pid,
                                      name: String(columns[2]).trimmingCharacters(in: .whitespaces),
                                      value: value))
-            if rows.count >= maxRows { break }
         }
         return rows
-    }
-
-    private func rawProcessRowLimit(for limit: Int) -> Int {
-        max(limit * 10, 120)
     }
 
     // MARK: - Consolidation
