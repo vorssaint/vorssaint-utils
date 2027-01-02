@@ -29,8 +29,10 @@ enum USBOutputIdentity {
     // UIDs observed at their matching USB port while the device was present.
     private static let evidenceKey = "verifiedLocationBasedUSBOutputUIDs"
 
+    enum Verification { case location, serial, inconclusive }
+
     static func rebind(_ saved: [String], connected: [String], defaults: UserDefaults = .standard,
-                       verified: (Endpoint, UInt32) -> Bool = uniqueSeriallessDevice) -> [String] {
+                       verified: (Endpoint, UInt32) -> Verification = uniqueSeriallessDevice) -> [String] {
         let live = Set(connected)
         func groups(_ ids: [String]) -> [Endpoint: [String]] {
             var result: [Endpoint: [String]] = [:]
@@ -41,12 +43,19 @@ enum USBOutputIdentity {
         }
         let known = groups(saved), available = groups(connected)
         let prior = defaults.stringArray(forKey: evidenceKey) ?? []
-        let verifiedLive = Set(connected.filter { uid in
-            guard let (key, location) = parse(uid), available[key]?.count == 1 else { return false }
-            return verified(key, location)
-        })
-        // Drop contradictory live observations. Bound history across port changes.
-        let history = Array((prior.filter { !live.contains($0) } + verifiedLive.sorted()).suffix(128))
+        var verifiedLive = Set<String>()
+        var invalidated = Set<String>()
+        for uid in connected {
+            guard let (key, location) = parse(uid), available[key]?.count == 1 else { continue }
+            switch verified(key, location) {
+            case .location: verifiedLive.insert(uid)
+            case .serial: invalidated.insert(uid)
+            case .inconclusive: break
+            }
+        }
+        // Incomplete scans cannot authorize a new match or disprove a past one.
+        let retained = prior.filter { !invalidated.contains($0) && !verifiedLive.contains($0) }
+        let history = Array((retained + verifiedLive.sorted()).suffix(128))
         if history != prior { defaults.set(history, forKey: evidenceKey) }
         return saved.map { old in
             guard prior.contains(old), !live.contains(old), let (key, _) = parse(old), known[key]?.count == 1,
@@ -56,12 +65,12 @@ enum USBOutputIdentity {
         }
     }
 
-    private static func uniqueSeriallessDevice(_ key: Endpoint, location: UInt32) -> Bool {
-        guard let matching = IOServiceMatching("IOUSBHostDevice") else { return false }
+    private static func uniqueSeriallessDevice(_ key: Endpoint, location: UInt32) -> Verification {
+        guard let matching = IOServiceMatching("IOUSBHostDevice") else { return .inconclusive }
         var iterator: io_iterator_t = 0
-        guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else { return false }
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else { return .inconclusive }
         defer { IOObjectRelease(iterator) }
-        var found = false
+        var result: Verification?
         while case let device = IOIteratorNext(iterator), device != 0 {
             defer { IOObjectRelease(device) }
             func property(_ name: String) -> Any? {
@@ -69,12 +78,19 @@ enum USBOutputIdentity {
             }
             guard property("USB Product Name") as? String == key.product,
                   property("USB Vendor Name") as? String == key.vendor else { continue }
-            guard !found, (property("locationID") as? NSNumber)?.uint32Value == location,
-                  (property("iSerialNumber") as? NSNumber)?.intValue == 0,
-                  property("USB Serial Number") == nil else { return false }
-            found = true
+            guard result == nil else { return .inconclusive }
+            let serial = property("USB Serial Number") as? String
+            if let serial, UInt32(serial, radix: 16) == location {
+                result = .serial
+            } else if (property("locationID") as? NSNumber)?.uint32Value == location,
+                      (property("iSerialNumber") as? NSNumber)?.intValue == 0, serial == nil {
+                result = .location
+            } else {
+                return .inconclusive
+            }
         }
-        return found && IOIteratorIsValid(iterator) != 0
+        guard IOIteratorIsValid(iterator) != 0 else { return .inconclusive }
+        return result ?? .inconclusive
     }
 }
 

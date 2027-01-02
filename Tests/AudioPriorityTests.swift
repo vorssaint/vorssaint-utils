@@ -11,7 +11,9 @@ enum AudioPriorityTests {
         defer { store.removePersistentDomain(forName: domain) }
         let oldDAC = "AppleUSBAudioEngine:Vendor:Converter:8331410:1"
         let newDAC = "AppleUSBAudioEngine:Vendor:Converter:8331200:1"
-        let verify: (USBOutputIdentity.Endpoint, UInt32) -> Bool = { _, location in location == 0x8331200 }
+        let verify: (USBOutputIdentity.Endpoint, UInt32) -> USBOutputIdentity.Verification = { _, location in
+            location == 0x8331200 ? .location : .inconclusive
+        }
         let usbRanked = ["headphones", oldDAC, "speakers"]
         let expected = ["headphones", newDAC, "speakers"]
         let hexSerial = ["AppleUSBAudioEngine:Vendor:Converter:12345678:1"]
@@ -20,7 +22,14 @@ enum AudioPriorityTests {
                      "a hexadecimal serial is not evidence of a USB location")
         suite.expect(USBOutputIdentity.rebind(usbRanked, connected: [newDAC], defaults: store, verified: verify) == usbRanked,
                      "unobserved legacy identifiers are left alone")
-        _ = USBOutputIdentity.rebind(usbRanked, connected: [oldDAC], defaults: store, verified: { _, _ in true })
+        _ = USBOutputIdentity.rebind(usbRanked, connected: [oldDAC], defaults: store, verified: { _, _ in .location })
+        _ = USBOutputIdentity.rebind(usbRanked, connected: [oldDAC], defaults: store, verified: verify)
+        suite.expect(USBOutputIdentity.rebind(usbRanked, connected: [newDAC], defaults: store, verified: verify) == expected,
+                     "an inconclusive scan during unplug preserves prior location evidence")
+        _ = USBOutputIdentity.rebind(usbRanked, connected: [oldDAC], defaults: store, verified: { _, _ in .serial })
+        suite.expect(USBOutputIdentity.rebind(usbRanked, connected: [newDAC], defaults: store, verified: verify) == usbRanked,
+                     "a confirmed serial invalidates prior evidence")
+        _ = USBOutputIdentity.rebind(usbRanked, connected: [oldDAC], defaults: store, verified: { _, _ in .location })
         suite.expect(USBOutputIdentity.rebind(usbRanked, connected: [newDAC], defaults: store, verified: verify) == expected,
                      "a verified USB port change preserves the output rank")
         suite.expect(USBOutputIdentity.rebind(expected, connected: [newDAC], defaults: store, verified: verify) == expected,
@@ -29,7 +38,7 @@ enum AudioPriorityTests {
             suite.expect(USBOutputIdentity.rebind(usbRanked, connected: live, defaults: store, verified: verify) == usbRanked,
                          "missing, ambiguous or different USB endpoints retain their saved positions")
         }
-        suite.expect(USBOutputIdentity.rebind(usbRanked, connected: [newDAC], defaults: store, verified: { _, _ in false }) == usbRanked,
+        suite.expect(USBOutputIdentity.rebind(usbRanked, connected: [newDAC], defaults: store, verified: { _, _ in .inconclusive }) == usbRanked,
                      "serial-bearing devices and unavailable registry data fail closed")
         let duplicate = usbRanked + [newDAC]
         suite.expect(USBOutputIdentity.rebind(duplicate, connected: [newDAC], defaults: store, verified: verify) == duplicate,
