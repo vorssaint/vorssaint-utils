@@ -93,6 +93,8 @@ struct AgentLogState: Equatable {
     /// Claude's shell commands still waiting for their result, by tool call.
     /// They run on the Mac, so the turn goes on without the network.
     var runningCommands: Set<String> = []
+    /// Deterministic per-file sequence for Antigravity rows without a valid step_index.
+    var antigravityFallbackStep = 0
 
     mutating func setUnmeteredResponse(_ response: CursorUnmeteredResponse?, id: String) {
         let previous = cursorUnmeteredResponses[id]

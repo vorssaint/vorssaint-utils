@@ -157,7 +157,10 @@ struct MetricsTests {
             }),
             ("switcher-model", { SwitcherModelFeatureTests.run(suite) }),
             ("notch-level", { NotchSliderEditingTests.run(suite) }),
-            ("agents", { NotchAgentTests.run(suite) }),
+            ("agents", {
+                NotchAgentTests.run(suite)
+                AntigravityAgentTests.run(suite)
+            }),
             ("features", {
                 FeatureCatalogTests.run(suite)
                 PermissionScopeTests.run(suite)
