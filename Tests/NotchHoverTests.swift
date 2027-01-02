@@ -1861,6 +1861,16 @@ enum NotchHoverTests {
             service.scheduleNoticeDismissal(after: notice.event.duration)
             service.updateBounds()
         }
+        for includesAmount in [false, true] {
+            let service = fixture(true)
+            arrive(service, NotchNotice(event: .agents, title: "Usage", detail: includesAmount ? "$1" : "1m",
+                                        symbol: "clock", includesAPIValue: includesAmount))
+            service.syncNoticeWithPreferences(showAPIValue: true)
+            expect(service.notice != nil, "visible API values leave the current notice in place")
+            service.syncNoticeWithPreferences(showAPIValue: false)
+            expect((service.notice == nil) == includesAmount, "hiding API values dismisses only notices containing an amount")
+            DispatchQueue.main.advance(5)
+        }
         for physical in [false, true] {
             let service = fixture(physical)
             arrive(service)

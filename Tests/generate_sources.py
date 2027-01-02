@@ -2492,6 +2492,7 @@ def main():
           + "}\n}\n"
           # The AI agents card's menu rows, each with the indent it has there.
           + "".join(f"struct {name}: View {{\nlet language: AppLanguage\n"
+                    + "@State var showAPIValue = true\n"
                     + "@State var readout = NotchAgentReadout.elapsed.rawValue\n"
                     + "@State var finishMinimum = NotchAgentSupport.defaultFinishMinimum\n"
                     + "@State var limitThreshold = NotchAgentSupport.defaultLimitThreshold\n"
