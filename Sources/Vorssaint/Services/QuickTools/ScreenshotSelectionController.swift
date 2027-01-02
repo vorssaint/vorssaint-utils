@@ -758,7 +758,7 @@ final class ScreenshotSelectionController {
                    target.id, scale: scale, includePointer: self.includePointer),
                currentFrame() == target.frame,
                let image = target.crop(rect, from: capture.image) {
-                self.finish(.captured(Capture(image: image, scale: CGFloat(image.width) / rect.width,
+                self.finish(.captured(Capture(image: image, scale: target.scale(pixelWidth: capture.image.width),
                                               anchorRect: anchor)))
             } else if !self.finished {
                 // The window moved, disappeared, or no longer supplies a full
@@ -1548,6 +1548,16 @@ private final class ScreenshotOverlayView: NSView {
             needsDisplay = true
             return
         }
+        if resizeFrom != nil, controller.spaceIsDown {
+            // Rebase the handle so releasing Space resumes from the translated crop.
+            selection = ScreenshotRectangleDetection.panned(selection, from: lastDragPoint, to: point, within: bounds)
+            resizeFrom = selection
+            dragOrigin = point
+            lastDragPoint = point
+            didPan = true
+            needsDisplay = true
+            return
+        }
         if let resizeFrom {
             didResize = true
             selection = ScreenshotRectangleDetection.resized(
@@ -1581,6 +1591,7 @@ private final class ScreenshotOverlayView: NSView {
         guard acceptsPointerInput, let controller, let panel else { return }
         let point = convert(event.locationInWindow, from: nil)
         guard let origin = dragOrigin else { return }
+        let panningHandle = resizeFrom != nil && controller.spaceIsDown
         dragOrigin = nil
         defer { windowSourceAtMouseDown = nil }
         controller.spaceIsDown = false
@@ -1591,9 +1602,13 @@ private final class ScreenshotOverlayView: NSView {
             return
         }
 
-        if let resizeFrom, ScreenshotRectangleDetection.completesResize(from: origin, to: point, didDrag: didResize) {
-            selection = ScreenshotRectangleDetection.resized(
-                resizeFrom, from: origin, to: point, edges: resizingEdges, within: bounds)
+        if let resizeFrom, ScreenshotRectangleDetection.completesResize(from: origin, to: point, didDrag: didResize || didPan) {
+            if panningHandle {
+                selection = ScreenshotRectangleDetection.panned(selection, from: lastDragPoint, to: point, within: bounds)
+            } else {
+                selection = ScreenshotRectangleDetection.resized(
+                    resizeFrom, from: origin, to: point, edges: resizingEdges, within: bounds)
+            }
             controller.setSelectionInProgress(false)
             needsDisplay = true
             return

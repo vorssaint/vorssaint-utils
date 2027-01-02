@@ -11,6 +11,12 @@ enum ScreenshotRectangleDetection {
         let id: CGWindowID
         let frame: CGRect
 
+        // Crop edges round out to whole pixels. Only the full buffer
+        // preserves the window's original pixels-per-point ratio.
+        func scale(pixelWidth: Int) -> CGFloat {
+            CGFloat(pixelWidth) / frame.width
+        }
+
         func crop(_ rect: CGRect, from image: CGImage) -> CGImage? {
             guard frame.contains(rect), ScreenshotRectangleDetection.matchesFrame(image, frame: frame) else { return nil }
             let local = rect.offsetBy(dx: -frame.minX, dy: -frame.minY)
@@ -103,6 +109,10 @@ extension ScreenshotRectangleDetection {
     // Space moves the drag origin with the pointer, even over long distances.
     static func isSelectionClick(from origin: CGPoint, to end: CGPoint, didPan: Bool) -> Bool {
         !didPan && ScreenshotSupport.isClick(from: origin, to: end)
+    }
+
+    static func panned(_ rect: CGRect, from start: CGPoint, to end: CGPoint, within bounds: CGRect) -> CGRect {
+        ScreenshotSupport.movedRect(rect, by: CGPoint(x: end.x - start.x, y: end.y - start.y), within: bounds)
     }
 
     static func completesResize(from origin: CGPoint, to end: CGPoint, didDrag: Bool) -> Bool {

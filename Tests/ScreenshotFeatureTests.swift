@@ -60,6 +60,14 @@ enum ScreenshotFeatureTests {
             "a stationary handle click is not a resize")
         suite.expect(ScreenshotRectangleDetection.completesResize(from: edgeOrigin, to: fineEnd, didDrag: false),
             "a final mouse-up movement is not lost when no drag event arrives")
+        let handle = CGPoint(x: 750, y: 400)
+        let translated = CGPoint(x: 770, y: 430)
+        let pannedHandleCrop = ScreenshotRectangleDetection.panned(detectedCrop, from: handle, to: translated, within: screen)
+        suite.expect(pannedHandleCrop == detectedCrop.offsetBy(dx: 20, dy: 30), "Space translates both axes at an edge")
+        suite.expect(ScreenshotRectangleDetection.resized(pannedHandleCrop, from: translated, to: translated,
+            edges: right, within: screen) == pannedHandleCrop, "mouse-up preserves the rebased handle")
+        suite.expect(ScreenshotRectangleDetection.panned(detectedCrop, from: handle, to: .zero, within: screen)
+            == CGRect(origin: .zero, size: detectedCrop.size), "panning at a boundary preserves crop dimensions")
         let firstTarget = ScreenshotRectangleDetection.WindowTarget(id: 1, frame: detectedCrop)
         let secondTarget = ScreenshotRectangleDetection.WindowTarget(id: 2, frame: screen)
         let cached: [CGWindowID: ScreenshotRectangleDetection.WindowCandidates] = [
@@ -80,6 +88,10 @@ enum ScreenshotFeatureTests {
         }
         if let old = solidWindow(0), let fresh = solidWindow(1) {
             let crop = CGRect(x: 260, y: 210, width: 20, height: 10)
+            let retina = ScreenshotRectangleDetection.WindowTarget(id: 4, frame: CGRect(x: 0, y: 0, width: 250, height: 200))
+            let fractional = retina.crop(CGRect(x: 1.25, y: 1, width: 2, height: 100), from: fresh)
+            suite.expect(fractional?.width == 5 && retina.scale(pixelWidth: fresh.width) == 2,
+                         "outward pixel rounding on a fractional crop cannot inflate its export scale")
             let previous = firstTarget.crop(crop, from: old)
             let confirmed = firstTarget.crop(crop, from: fresh)
             suite.expect(confirmed?.width == 20 && confirmed?.height == 10
