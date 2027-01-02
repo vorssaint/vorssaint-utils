@@ -124,7 +124,8 @@ struct CodexReader: AgentHarnessReader {
         let tier = responseTier.map(AgentLogParser.serviceTier) ?? state.serviceTier
         let billable = AgentBillable(tokens: tokens, serviceTier: tier ?? .standard, hasEventTimestamp: hasEventTimestamp,
                                      assumesStandardTier: tier == nil)
-        let priced = AgentPricing.cost(billable, model: state.model, at: hasEventTimestamp ? date : nil)
+        let priced = AgentPricing.cost(billable, model: state.model, provider: .codex,
+                                       at: hasEventTimestamp ? date : nil)
         return .usage(key: key, record: AgentUsageRecord(
             provider: .codex, date: date, model: state.model, project: state.project, session: state.session,
             tokens: tokens, cost: priced.cost, savings: priced.savings), billable: billable)

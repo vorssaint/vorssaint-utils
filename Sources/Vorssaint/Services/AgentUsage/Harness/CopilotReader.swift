@@ -150,7 +150,7 @@ struct CopilotReader: AgentHarnessReader {
             guard tokens.total > 0 || count > 0 else { continue }
             let billable = AgentBillable(tokens: tokens, isAggregate: true)
             let name = AgentLogParser.native(model)
-            let priced = AgentPricing.cost(billable, model: name)
+            let priced = AgentPricing.cost(billable, model: name, provider: .copilot)
             let checkpoint = event.flatMap { $0.isEmpty ? nil : AgentLogParser.native($0) }
                 ?? String(date.timeIntervalSince1970)
             entries.append(.usage(key: "copilot:\(state.session):\(checkpoint):\(name)", record: AgentUsageRecord(

@@ -82,9 +82,12 @@ struct AgentUsageRecord: Equatable {
     var savings: Double
     /// Whether cost was reported directly by the provider rather than derived from list pricing.
     var reportedCost: Bool = false
+    /// OpenCode's endpoint for this row; nil for other agents.
+    var servingProvider: String?
 
     init(provider: AgentProvider, date: Date, model: String, project: String, session: String,
-         requests: Int = 1, tokens: AgentTokens, cost: Double?, savings: Double, reportedCost: Bool = false) {
+         requests: Int = 1, tokens: AgentTokens, cost: Double?, savings: Double,
+         reportedCost: Bool = false, servingProvider: String? = nil) {
         self.provider = provider
         self.date = date
         self.model = model
@@ -95,6 +98,7 @@ struct AgentUsageRecord: Equatable {
         self.cost = cost
         self.savings = savings
         self.reportedCost = reportedCost
+        self.servingProvider = servingProvider
     }
 }
 
