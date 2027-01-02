@@ -1821,8 +1821,9 @@ final class WindowLayoutService: ObservableObject {
                     else { return }
                     if let customTarget {
                         self.applyCustomZone(delayed, target: customTarget)
-                    } else if !customDrop {
-                        self.applyDelayedEdgeSnapIfMoved(delayed, releaseLocation: location, velocity: velocity)
+                    } else {
+                        self.applyDelayedEdgeSnapIfMoved(delayed, releaseLocation: location,
+                                                         velocity: velocity, customDrop: customDrop)
                     }
                 }
                 return
@@ -1840,8 +1841,9 @@ final class WindowLayoutService: ObservableObject {
                                                              pointerStart: completed.pointerStart,
                                                              pointerNow: location) == .moving else { return }
                         self.applyCustomZone(completed, target: customTarget)
-                    } else if !customDrop {
-                        self.applyDelayedEdgeSnapIfMoved(completed, releaseLocation: location, velocity: velocity)
+                    } else {
+                        self.applyDelayedEdgeSnapIfMoved(completed, releaseLocation: location,
+                                                         velocity: velocity, customDrop: customDrop)
                     }
                 }
                 return
@@ -1865,7 +1867,7 @@ final class WindowLayoutService: ObservableObject {
     /// to a placement or an opt-in size restoration that asks its app.
     private func applyDelayedEdgeSnapIfMoved(_ drag: WindowEdgeSnapDrag,
                                              releaseLocation: CGPoint,
-                                             velocity: CGVector) {
+                                             velocity: CGVector, customDrop: Bool) {
         guard let current = WindowServerSupport.frame(ofWindowID: drag.key.windowID),
               WindowEdgeSnapSupport.classify(
                 initialFrame: drag.initialFrame,
@@ -1877,7 +1879,7 @@ final class WindowLayoutService: ObservableObject {
         var completed = drag
         restoreSnappedWindowIfNeeded(&completed, pointer: releaseLocation)
         finishEdgeSnapRelease(completed,
-                              target: edgeSnapTarget(atQuartzPoint: releaseLocation, velocity: velocity),
+                              target: customDrop ? nil : edgeSnapTarget(atQuartzPoint: releaseLocation, velocity: velocity),
                               pointer: releaseLocation)
     }
 

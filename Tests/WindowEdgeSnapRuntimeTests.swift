@@ -891,6 +891,26 @@ enum WindowEdgeSnapRuntimeTests {
                          "late movement restores away from edges with lookup already resolved = \(resolve)")
         }
 
+        for resolve in [true, false] {
+            reset()
+            let late = Host()
+            prepareRestore(late)
+            let point = pullRestorable(late, resolve: resolve, windowFollows: false)
+            late.customZonesEnabled = true
+            var layouts = WindowCustomZoneLayouts(storageValue: nil)
+            layouts.set([WindowCustomZone(x: 0.95, y: 0.95, width: 0.05, height: 0.05)], for: "primary")
+            customZoneStorage = layouts.storageValue
+            late.setCustomZoneShiftDown(true)
+            suite.expect(late.customZonesShiftDown, "Shift is held when the delayed drag ends")
+            hand(late, .leftMouseUp, point, flags: .maskShift)
+            currentFrame = snappedFrame.offsetBy(dx: 60, dy: 50)
+            DispatchQueue.main.drain()
+            DispatchQueue.drainLookups()
+            DispatchQueue.main.drain()
+            suite.expect(late.customPlacements.isEmpty && late.placements.isEmpty && sizeWrites == [restoreSize] && late.restoreFrames[restoreKey] == nil,
+                         "missed Shift drop restores after late movement with lookup already resolved = \(resolve)")
+        }
+
         reset()
         let cancelled = Host()
         prepareRestore(cancelled)
