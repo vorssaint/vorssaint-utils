@@ -664,7 +664,7 @@ extension SnippetFeatureStrings {
         expansionDelimiter: "Després d’Espai, Tabulador o Retorn",
         variablesHint: "Variables: {{date}}, {{time}}, {{datetime}}, {{clipboard}}",
         variablesCaption: "Es converteixen en la data, l’hora i el text copiat en el moment de l’expansió.",
-        emptyList: "Encara no hi ha cap fragment. Afegeix el primer.",
+        emptyList: "Encara no hi ha cap fragment. Afegeix-ne el primer.",
         duplicateTrigger: "Un altre fragment ja fa servir aquest activador.",
         triggerTooShort: "L’activador ha de tenir 2 caràcters com a mínim.",
         deleteButton: "Elimina",

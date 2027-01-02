@@ -251,7 +251,7 @@ extension FeatureStrings {
             title: "Company",
             hint: "Un amiguet que viu a la Dynamic Island. Hi descansa quan no es mostra res més, i surt per sobre de la música i de les activitats per saludar i reaccionar al que passa.",
             visits: "Apareix de tant en tant",
-            visitsHint: "Cada quants minuts passa per la Dynamic Island amb una animació curta.",
+            visitsHint: "Cada pocs minuts passa per la Dynamic Island amb una animació curta.",
             style: "Estil", minimal: "Minimalista", robot: "Robot",
             shape: "Forma", ball: "Bola", egg: "Ou", squircle: "Quadrat arrodonit", pill: "Píndola",
             color: "Color", pearl: "Perla", mint: "Menta", peach: "Préssec", lilac: "Lila", lemon: "Llimona", rose: "Rosa",
