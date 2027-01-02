@@ -179,6 +179,29 @@ enum RecorderFeatureTests {
         suite.expect(RecorderSupport.elapsedLabel(seconds: -5) == "0:00",
                "a clock that never went forward still reads as zero")
 
+        // The recording control can be dragged and remembers where it was left.
+        let control = CGSize(width: 150, height: 32)
+        let desk = CGRect(x: 0, y: 70, width: 1440, height: 805)
+        let sideDesk = CGRect(x: -1024, y: -200, width: 1024, height: 740)
+        suite.expect(RecorderSupport.indicatorOrigin(size: control, in: desk, offset: .zero)
+                     == CGPoint(x: 645, y: 833),
+               "a recording control nobody moved opens centered under the menu bar")
+        suite.expect(RecorderSupport.indicatorOrigin(size: control, in: desk,
+                                                     offset: CGSize(width: -300, height: -200))
+                     == CGPoint(x: 345, y: 633),
+               "a moved recording control opens where it was left")
+        let farOffsets = [CGSize(width: 9000, height: 9000), CGSize(width: -9000, height: -9000),
+                          CGSize(width: 9000, height: -9000), CGSize(width: -9000, height: 9000)]
+        suite.expect([desk, sideDesk].allSatisfy { screen in
+            farOffsets.allSatisfy { offset in
+                screen.contains(CGRect(origin: RecorderSupport.indicatorOrigin(
+                    size: control, in: screen, offset: offset), size: control))
+            }
+        }, "the button that ends a recording stays on screen whatever offset was saved")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.recorderIndicatorPositionOffset] as? String == ""
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.recorderIndicatorPositionOffset),
+               "the recording control's position travels with a settings backup")
+
         suite.expect(RecorderSupport.trustsSystemAudioTap(previously: false, tapHeardSound: true,
                                                     streamHeardSound: true)
                 && RecorderSupport.trustsSystemAudioTap(previously: false, tapHeardSound: true,

@@ -681,6 +681,37 @@ enum RecorderSupport {
         return String(format: "%d:%02d", minutes, secs)
     }
 
+    // MARK: - Recording control
+
+    /// Where the control opens on its own: centered under the menu bar.
+    static func indicatorDefaultOrigin(size: CGSize, in visibleFrame: CGRect) -> CGPoint {
+        CGPoint(x: (visibleFrame.midX - size.width / 2).rounded(),
+                y: (visibleFrame.maxY - size.height - 10).rounded())
+    }
+
+    /// Keeps the whole control on screen, because it holds the button that
+    /// ends the recording.
+    static func clampedIndicatorOrigin(_ origin: CGPoint, size: CGSize,
+                                       in visibleFrame: CGRect) -> CGPoint {
+        let margin: CGFloat = 8
+        let minX = visibleFrame.minX + margin
+        let maxX = max(minX, visibleFrame.maxX - size.width - margin)
+        let minY = visibleFrame.minY + margin
+        let maxY = max(minY, visibleFrame.maxY - size.height - margin)
+        return CGPoint(x: min(max(origin.x, minX), maxX),
+                       y: min(max(origin.y, minY), maxY))
+    }
+
+    /// The spot for a remembered offset. Storing the distance from the default
+    /// spot rather than a place on one display means a monitor that is gone, or
+    /// a smaller one, can never leave the control out of reach.
+    static func indicatorOrigin(size: CGSize, in visibleFrame: CGRect, offset: CGSize) -> CGPoint {
+        let origin = indicatorDefaultOrigin(size: size, in: visibleFrame)
+        return clampedIndicatorOrigin(CGPoint(x: origin.x + offset.width,
+                                              y: origin.y + offset.height),
+                                      size: size, in: visibleFrame)
+    }
+
     // MARK: - Takes
 
     /// A recording is a small folder, not a file: the master, the pointer

@@ -10,7 +10,7 @@ import QuartzCore
 /// full drops the items that do not fit, and the one control that ends a
 /// recording can never be the one that disappears. It is one of this app's own
 /// windows, so the capture filter excludes it and it never shows up inside the
-/// video.
+/// video. It can be dragged off whatever it covers and opens there next time.
 final class RecorderIndicator {
 
     private var panel: NSPanel?
@@ -39,8 +39,8 @@ final class RecorderIndicator {
         regionGuide.show(for: region)
     }
 
-    /// Shows the pill centered under the menu bar of the screen being
-    /// recorded, so it sits where the eye already expects status.
+    /// Shows the pill on the screen being recorded: centered under the menu
+    /// bar, where the eye already expects status, or wherever it was dragged.
     func show(on screen: NSScreen?,
               tooltip: String,
               pauseTooltip: String,
@@ -57,6 +57,9 @@ final class RecorderIndicator {
         pill.stopTooltip = stopTooltip
         pill.onPause = { [weak self] in self?.onPause() }
         pill.onStop = { [weak self] in self?.onStop() }
+        pill.onDrag = { [weak self] in self?.drag(to: $0) }
+        pill.onDragEnd = { [weak self] in self?.savePosition() }
+        pill.onReset = { [weak self] in self?.resetPosition() }
 
         let panel = OverlayPanel(contentRect: CGRect(origin: .zero, size: PillView.size),
                                  styleMask: [.borderless, .nonactivatingPanel],
@@ -71,9 +74,10 @@ final class RecorderIndicator {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary,
                                     .stationary, .ignoresCycle]
-        let frame = host.visibleFrame
-        panel.setFrameOrigin(CGPoint(x: (frame.midX - PillView.size.width / 2).rounded(),
-                                     y: (frame.maxY - PillView.size.height - 10).rounded()))
+        let offset = CommandBarPreferences.decodePositionOffset(
+            UserDefaults.standard.string(forKey: DefaultsKey.recorderIndicatorPositionOffset) ?? "")
+        panel.setFrameOrigin(RecorderSupport.indicatorOrigin(
+            size: PillView.size, in: host.visibleFrame, offset: offset))
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
@@ -106,6 +110,40 @@ final class RecorderIndicator {
         })
     }
 
+    // MARK: - Moving the pill
+
+    /// Follows the pointer onto other displays, always fully inside one.
+    private func drag(to origin: CGPoint) {
+        guard let panel else { return }
+        let pointer = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) })
+                ?? panel.screen else { return }
+        panel.setFrameOrigin(RecorderSupport.clampedIndicatorOrigin(
+            origin, size: panel.frame.size, in: screen.visibleFrame))
+    }
+
+    private func savePosition() {
+        guard let panel, let screen = panel.screen else { return }
+        let origin = RecorderSupport.indicatorDefaultOrigin(size: panel.frame.size,
+                                                            in: screen.visibleFrame)
+        let encoded = CommandBarPreferences.encodePositionOffset(
+            CGSize(width: panel.frame.minX - origin.x, height: panel.frame.minY - origin.y))
+        if encoded.isEmpty {
+            UserDefaults.standard.removeObject(forKey: DefaultsKey.recorderIndicatorPositionOffset)
+        } else {
+            UserDefaults.standard.set(encoded, forKey: DefaultsKey.recorderIndicatorPositionOffset)
+        }
+    }
+
+    /// The way back, the same double-click that returns the Command Bar.
+    private func resetPosition() {
+        UserDefaults.standard.removeObject(forKey: DefaultsKey.recorderIndicatorPositionOffset)
+        guard let panel, let screen = panel.screen else { return }
+        let origin = RecorderSupport.indicatorDefaultOrigin(size: panel.frame.size,
+                                                            in: screen.visibleFrame)
+        panel.setFrame(CGRect(origin: origin, size: panel.frame.size), display: true, animate: true)
+    }
+
     // MARK: - The pill
 
     private final class PillView: NSView {
@@ -113,6 +151,10 @@ final class RecorderIndicator {
 
         var onPause: (() -> Void)?
         var onStop: (() -> Void)?
+        /// The window origin the pointer is asking for.
+        var onDrag: ((CGPoint) -> Void)?
+        var onDragEnd: (() -> Void)?
+        var onReset: (() -> Void)?
         var pauseTooltip = ""
         var resumeTooltip = ""
         var stopTooltip = ""
@@ -121,6 +163,9 @@ final class RecorderIndicator {
         private let label = NSTextField(labelWithString: "0:00")
         private let pauseButton = IndicatorButton()
         private let stopButton = IndicatorButton()
+        /// Where the press landed, and where inside the window that was.
+        private var press: (pointer: CGPoint, grip: CGPoint)?
+        private var isDragging = false
 
         override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
@@ -227,6 +272,44 @@ final class RecorderIndicator {
 
         @objc private func pausePressed() { onPause?() }
         @objc private func stopPressed() { onStop?() }
+
+        // Everything but the two buttons is the handle, the time included.
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let hit = super.hitTest(point) else { return nil }
+            return hit is IndicatorButton ? hit : self
+        }
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+
+        override func mouseDown(with event: NSEvent) {
+            isDragging = false
+            press = nil
+            if event.clickCount == 2 {
+                onReset?()
+                return
+            }
+            guard let window else { return }
+            let pointer = NSEvent.mouseLocation
+            press = (pointer, CGPoint(x: pointer.x - window.frame.minX,
+                                      y: pointer.y - window.frame.minY))
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let press else { return }
+            let pointer = NSEvent.mouseLocation
+            // A click that trembles is still a click.
+            guard isDragging || hypot(pointer.x - press.pointer.x,
+                                      pointer.y - press.pointer.y) >= 3 else { return }
+            isDragging = true
+            onDrag?(CGPoint(x: pointer.x - press.grip.x, y: pointer.y - press.grip.y))
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            if isDragging { onDragEnd?() }
+            isDragging = false
+            press = nil
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
