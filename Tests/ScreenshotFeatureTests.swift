@@ -1250,6 +1250,12 @@ enum ScreenshotFeatureTests {
                 && GlobalShortcutRole.screenshotScrolling.storageKey
                     == DefaultsKey.screenshotScrollingShortcut,
                "scrolling capture has its own optional shortcut and preferences")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.screenshotScrollingShortcutEnabled] as? Bool == false
+                && Defaults.registeredDefaults[DefaultsKey.screenshotScrollingShortcut] as? String
+                    == GlobalShortcut.screenshotScrollingDefault.storageValue
+                && GlobalShortcut.screenshotScrollingDefault
+                    == GlobalShortcut(keyCode: Int64(kVK_ANSI_4), modifiers: [.control, .option, .shift, .command]),
+               "the scrolling capture shortcut ships off with the released control-option-shift-command-4")
         let liveScreenshotPolicy = ScreenshotSupport.unifiedCapturePolicy(
             for: .screenshot,
             screenshotFreeze: false,
