@@ -26,6 +26,7 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsLimitThreshold) private var limitThreshold = NotchAgentSupport.defaultLimitThreshold
     @AppStorage(DefaultsKey.notchAgentsDailyBudget) private var dailyBudget = 0.0
     @AppStorage(DefaultsKey.notchAgentsPriceUpdates) private var priceUpdates = true
+    @AppStorage(DefaultsKey.notchAgentsStripProject) private var showProject = true
     @State private var dragging: NotchAgentCard?
     @State private var roots: [AgentProvider: Bool] = [:]
     @State private var rootsReadID = UUID()
@@ -109,6 +110,9 @@ struct NotchAgentsSettingsControls: View {
                     .padding(.leading, settingsRowTextInset)
             }
 
+            // The finished notice names the project too, with or without the live strip.
+            switchRow("folder", text.settingProject, isOn: $showProject)
+
             Divider()
             Text(text.alerts).font(.subheadline.weight(.medium))
             switchRow("checkmark.circle", text.finishAlert, isOn: $finishAlert)
@@ -173,6 +177,7 @@ struct NotchAgentsSettingsControls: View {
                        String(cursor), String(liveActivity), readout, limitDisplay, limitFocus]) { _, _ in
             NotchService.shared.syncWithPreferences()
         }
+        .onChange(of: showProject) { _, _ in NotchService.shared.syncWithPreferences() }
     }
 
     private var priceCaption: String {

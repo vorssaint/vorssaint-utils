@@ -897,7 +897,11 @@ final class NotchService: ObservableObject {
         let frame = mark * 1.45 + 1
         let marks = CGFloat(max(1, working)) * frame + CGFloat(max(0, working - 1))
             + provisional.compactActivityEdgeInset(boxHeight: mark + 4, radius: (mark + 4) / 2)
-        return max(reading, marks) + NotchAgentSupport.stripCameraGap
+        let project = NotchAgentSupport.stripName(AgentUsageService.shared.snapshot.live)
+        let name = project.isEmpty ? 0 : (project as NSString).size(withAttributes: [
+            .font: NSFont.systemFont(ofSize: size - 2, weight: .medium)
+        ]).width.rounded(.up) + 6
+        return max(reading, marks + name) + NotchAgentSupport.stripCameraGap
     }
 
     var musicShowsVolume: Bool { NotchSupport.showsMusicVolume() }
@@ -1194,7 +1198,9 @@ final class NotchService: ObservableObject {
             let reading = NotchAgentSupport.stripReading(AgentUsageService.shared.snapshot, readout: NotchAgentSupport.readout(),
                                                          display: NotchAgentSupport.limitDisplay(),
                                                          focus: NotchAgentSupport.limitFocus(), now: Date())
-            return layout.agentSurface(reading: reading, working: working, geometry: geometry)
+            return layout.agentSurface(reading: reading, working: working,
+                                       name: NotchAgentSupport.stripName(AgentUsageService.shared.snapshot.live),
+                                       geometry: geometry)
         case .calendar:
             guard let countdown = NotchCalendarService.shared.countdown else { return geometry.restingSize(showsContent: false) }
             let showsJoin = NotchCalendarSupport.showsJoinButton(for: countdown)
@@ -4923,7 +4929,8 @@ final class NotchService: ObservableObject {
             // ending, the first read landing, which agents have cards, and
             // which are working, since each one's mark widens the strip.
             AgentUsageService.shared.$snapshot
-                .map { ($0.loaded, $0.live.isEmpty, $0.seen, $0.cursorProjectsFound, Set($0.live.map(\.provider))) }
+                .map { ($0.loaded, $0.live.isEmpty, $0.seen, $0.cursorProjectsFound, Set($0.live.map(\.provider)),
+                        NotchAgentSupport.stripName($0.live)) }
                 .removeDuplicates(by: ==)
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
@@ -5025,8 +5032,9 @@ final class NotchService: ObservableObject {
             }
         }
         switch event {
-        case .finished(let provider, let duration, let cost, _, _):
-            show(NotchNotice(event: .agents, title: text.finished(provider.displayName),
+        case .finished(let provider, let duration, let cost, _, let project):
+            let name = project.isEmpty || !NotchAgentSupport.showsProject() ? provider.displayName : project
+            show(NotchNotice(event: .agents, title: text.finished(name),
                              detail: [AgentFormat.duration(duration, locale: locale), cost > 0 ? AgentFormat.cost(cost) : ""]
                                 .filter { !$0.isEmpty }.joined(separator: " · "),
                              symbol: provider.symbol, agent: provider))

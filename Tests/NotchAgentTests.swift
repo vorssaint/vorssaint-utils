@@ -2698,8 +2698,18 @@ enum NotchAgentTests {
                         && geometry.compactAgentGeometry(wing: 57.2).compactActivitySize.width == 185 + 116,
                      "the wings take the width the reading needs, with the camera between them")
         suite.expect(geometry.compactAgentGeometry(wing: 12).compactActivityWingWidth == 44
-                        && geometry.compactAgentGeometry(wing: 300).compactActivityWingWidth == 80,
+                        && geometry.compactAgentGeometry(wing: 300).compactActivityWingWidth == 130,
                      "a wing is never narrower than the music strip's nor wider than the menus allow")
+        func running(_ project: String, since: TimeInterval) -> AgentLiveSession {
+            AgentLiveSession(id: project, provider: .claude, started: Date(timeIntervalSince1970: since),
+                             lastActivity: Date(timeIntervalSince1970: since), model: "", project: project,
+                             tokens: AgentTokens(), cost: 0)
+        }
+        suite.expect(NotchAgentSupport.stripName([running("later", since: 20), running("first", since: 10)]) == "first +1"
+                        && NotchAgentSupport.stripName([running("only", since: 10)]) == "only"
+                        && NotchAgentSupport.stripName([running("", since: 10)]).isEmpty
+                        && NotchAgentSupport.stripName([]).isEmpty,
+                     "the strip names the longest running project and counts the other sessions")
         var crowded = geometry
         crowded.compactSideRoom = 30
         suite.expect(crowded.compactAgentGeometry(wing: 57).compactActivityWingWidth == 0
@@ -3316,7 +3326,8 @@ enum NotchAgentTests {
                     DefaultsKey.notchAgentsCardOrder, DefaultsKey.notchAgentsHiddenCards, DefaultsKey.notchAgentsPeriod,
                     DefaultsKey.notchAgentsLimitDisplay, DefaultsKey.notchAgentsLimitFocus, DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsReadout,
                     DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsFinishMinimum, DefaultsKey.notchAgentsLimitAlert,
-                    DefaultsKey.notchAgentsLimitThreshold, DefaultsKey.notchAgentsDailyBudget, DefaultsKey.notchAgentsPriceUpdates]
+                    DefaultsKey.notchAgentsLimitThreshold, DefaultsKey.notchAgentsDailyBudget, DefaultsKey.notchAgentsPriceUpdates,
+                    DefaultsKey.notchAgentsStripProject]
         suite.expect(keys.allSatisfy { Defaults.registeredDefaults[$0] != nil } && SettingsBackupSupport.exportKeys().isSuperset(of: keys)
                         && Defaults.registeredDefaults[DefaultsKey.notchAgentsEnabled] as? Bool == false
                         && Defaults.registeredDefaults[DefaultsKey.notchAgentsPriceUpdates] as? Bool == true,

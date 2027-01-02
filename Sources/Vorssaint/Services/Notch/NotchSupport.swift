@@ -1180,9 +1180,13 @@ enum NotchCapsuleLayout {
         return surface(content: cup + spacing + right, maximum: Maximum.activity, geometry: geometry)
     }
 
+    /// The widest a project's name gets beside the agents' marks.
+    static let agentNameWidth: CGFloat = 110
+
     /// Working agents' marks and the reading the person chose.
-    static func agentSurface(reading: String, working: Int, geometry: NotchGeometry) -> CGSize {
-        let content = agentMarksWidth(working: working) + spacing
+    static func agentSurface(reading: String, working: Int, name: String = "", geometry: NotchGeometry) -> CGSize {
+        let named = name.isEmpty ? 0 : min(agentNameWidth, width(name, font: readingFont)) + spacing
+        let content = agentMarksWidth(working: working) + spacing + named
             + width(NotchAgentSupport.readingShape(reading), font: readingFont)
         return surface(content: content, maximum: Maximum.activity, geometry: geometry)
     }
