@@ -27,6 +27,9 @@ enum MenuPanelSectionGateContract {
         }
         expectGate(.controls, keeps: ControlPanelItem.allCases.map(\.feature), "control")
         expectGate(.utilities, keeps: UtilityPanelItem.allCases.map(\.feature), "utility")
+        suite.expect(QuickToggleAction.backgroundSounds.feature == .backgroundSounds
+                     && PanelSectionID.toggles.featureGate.contains(.backgroundSounds),
+                     "Background Sounds alone keeps its Quick Toggles row reachable")
         expectGate(.toggles, keeps: QuickToggleAction.allCases.map(\.feature), "quick toggle")
         expectGate(.system, keeps: [.connectedDevices], "connected devices")
     }

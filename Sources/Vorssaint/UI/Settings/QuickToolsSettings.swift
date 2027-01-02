@@ -93,6 +93,10 @@ struct QuickToolsSettings: View {
                                 .frame(width: 34, alignment: .trailing)
                         }
                     }
+                    if AppFeature.backgroundSounds.isAvailable,
+                       let sounds = BackgroundSounds.system, sounds.isAvailable {
+                        BackgroundSoundsRow(sounds: sounds, layout: .settings)
+                    }
                     DiskExclusionsList()
                     Text(FeatureStrings.quickToggles(l10n.language).panelCaption)
                         .font(.caption)

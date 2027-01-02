@@ -42,6 +42,9 @@ struct QuickToggleFeatureStrings {
     let displayOffCaption: String
     let screenSaverTitle: String
     let screenSaverCaption: String
+    let backgroundSoundsTitle: String
+    let backgroundSoundsCaption: String
+    let backgroundSoundsUnavailable: String
     let actionFailed: String
 }
 
@@ -107,6 +110,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "The Mac keeps running with the display off.",
         screenSaverTitle: "Start the screen saver",
         screenSaverCaption: "Starts right away, on every display.",
+        backgroundSoundsTitle: "Background Sounds",
+        backgroundSoundsCaption: "Play built-in sounds like rain or white noise and set their volume.",
+        backgroundSoundsUnavailable: "Background Sounds are unavailable on this Mac.",
         actionFailed: "Could not complete."
     )
 
@@ -146,6 +152,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "De Mac blijft actief met uitgeschakeld beeldscherm.",
         screenSaverTitle: "Start de schermbeveiliging",
         screenSaverCaption: "Start direct op elk beeldscherm.",
+        backgroundSoundsTitle: "Achtergrondgeluiden",
+        backgroundSoundsCaption: "Speel ingebouwde geluiden af zoals regen of witte ruis en regel het volume.",
+        backgroundSoundsUnavailable: "Achtergrondgeluiden zijn niet beschikbaar op deze Mac.",
         actionFailed: "Uitvoeren mislukt."
     )
 
@@ -185,6 +194,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "O Mac continua funcionando com a tela apagada.",
         screenSaverTitle: "Iniciar o protetor de tela",
         screenSaverCaption: "Começa na hora, em todas as telas.",
+        backgroundSoundsTitle: "Sons de Fundo",
+        backgroundSoundsCaption: "Reproduza sons integrados como chuva ou ruído branco e ajuste o volume.",
+        backgroundSoundsUnavailable: "Os sons de fundo não estão disponíveis neste Mac.",
         actionFailed: "Não foi possível concluir."
     )
 
@@ -224,6 +236,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "Mac ekran kapalıyken çalışmaya devam eder.",
         screenSaverTitle: "Ekran koruyucuyu başlat",
         screenSaverCaption: "Hemen, tüm ekranlarda başlar.",
+        backgroundSoundsTitle: "Arka Plan Sesleri",
+        backgroundSoundsCaption: "Yağmur veya beyaz gürültü gibi yerleşik sesleri çalın ve ses düzeyini ayarlayın.",
+        backgroundSoundsUnavailable: "Arka plan sesleri bu Mac’te kullanılamıyor.",
         actionFailed: "Tamamlanamadı."
     )
 
@@ -263,6 +278,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "Mac продолжает работать с выключенным экраном.",
         screenSaverTitle: "Запустить заставку",
         screenSaverCaption: "Запускается сразу на всех экранах.",
+        backgroundSoundsTitle: "Фоновые звуки",
+        backgroundSoundsCaption: "Включайте встроенные звуки, например шум дождя или белый шум, и регулируйте их громкость.",
+        backgroundSoundsUnavailable: "Фоновые звуки недоступны на этом Mac.",
         actionFailed: "Не удалось выполнить."
     )
 
@@ -302,6 +320,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "El Mac sigue funcionando con la pantalla apagada.",
         screenSaverTitle: "Iniciar el salvapantallas",
         screenSaverCaption: "Empieza al momento, en todas las pantallas.",
+        backgroundSoundsTitle: "Sonidos de fondo",
+        backgroundSoundsCaption: "Reproduce sonidos integrados, como lluvia o ruido blanco, y ajusta el volumen.",
+        backgroundSoundsUnavailable: "Los sonidos de fondo no están disponibles en este Mac.",
         actionFailed: "No se pudo completar."
     )
 
@@ -341,6 +362,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "El Mac continua funcionant amb la pantalla apagada.",
         screenSaverTitle: "Activa l’estalvi de pantalla",
         screenSaverCaption: "S’activa immediatament, a totes les pantalles.",
+        backgroundSoundsTitle: "Sons de fons",
+        backgroundSoundsCaption: "Reprodueix sons integrats, com la pluja o el soroll blanc, i ajusta’n el volum.",
+        backgroundSoundsUnavailable: "Els sons de fons no estan disponibles en aquest Mac.",
         actionFailed: "No s’ha pogut completar."
     )
 
@@ -380,6 +404,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "Mac beží ďalej aj s vypnutou obrazovkou.",
         screenSaverTitle: "Spustiť šetrič obrazovky",
         screenSaverCaption: "Spustí sa hneď, na všetkých displejoch.",
+        backgroundSoundsTitle: "Zvuky na pozadí",
+        backgroundSoundsCaption: "Prehrávajte vstavané zvuky, napríklad dážď či biely šum, a upravte ich hlasitosť.",
+        backgroundSoundsUnavailable: "Zvuky na pozadí nie sú na tomto Macu k dispozícii.",
         actionFailed: "Nepodarilo sa dokončiť."
     )
 
@@ -419,6 +446,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "Mac běží dál i s vypnutou obrazovkou.",
         screenSaverTitle: "Spustit spořič obrazovky",
         screenSaverCaption: "Spustí se hned, na všech displejích.",
+        backgroundSoundsTitle: "Zvuky na pozadí",
+        backgroundSoundsCaption: "Přehrávejte vestavěné zvuky, třeba déšť nebo bílý šum, a upravte jejich hlasitost.",
+        backgroundSoundsUnavailable: "Zvuky na pozadí nejsou na tomto Macu dostupné.",
         actionFailed: "Nepodařilo se dokončit."
     )
 
@@ -458,6 +488,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "Der Mac läuft mit ausgeschaltetem Bildschirm weiter.",
         screenSaverTitle: "Bildschirmschoner starten",
         screenSaverCaption: "Startet sofort, auf allen Bildschirmen.",
+        backgroundSoundsTitle: "Hintergrundgeräusche",
+        backgroundSoundsCaption: "Spiele integrierte Klänge wie Regen oder weißes Rauschen ab und passe die Lautstärke an.",
+        backgroundSoundsUnavailable: "Hintergrundgeräusche sind auf diesem Mac nicht verfügbar.",
         actionFailed: "Konnte nicht abgeschlossen werden."
     )
 
@@ -497,6 +530,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "Le Mac continue de fonctionner écran éteint.",
         screenSaverTitle: "Lancer l’économiseur d’écran",
         screenSaverCaption: "Démarre aussitôt, sur tous les écrans.",
+        backgroundSoundsTitle: "Sons en arrière-plan",
+        backgroundSoundsCaption: "Écoutez des sons intégrés comme la pluie ou le bruit blanc et réglez leur volume.",
+        backgroundSoundsUnavailable: "Les sons en arrière-plan sont indisponibles sur ce Mac.",
         actionFailed: "Impossible de terminer."
     )
 
@@ -536,6 +572,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "Il Mac continua a funzionare con lo schermo spento.",
         screenSaverTitle: "Avvia il salvaschermo",
         screenSaverCaption: "Parte subito, su tutti gli schermi.",
+        backgroundSoundsTitle: "Suoni di sottofondo",
+        backgroundSoundsCaption: "Riproduci suoni integrati come la pioggia o il rumore bianco e regolane il volume.",
+        backgroundSoundsUnavailable: "I suoni di sottofondo non sono disponibili su questo Mac.",
         actionFailed: "Impossibile completare."
     )
 
@@ -575,6 +614,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "画面を消しても Mac は動き続けます。",
         screenSaverTitle: "スクリーンセーバを開始",
         screenSaverCaption: "すべてのディスプレイですぐに始まります。",
+        backgroundSoundsTitle: "バックグラウンドサウンド",
+        backgroundSoundsCaption: "雨やホワイトノイズなどの内蔵サウンドを再生し、音量を調整します。",
+        backgroundSoundsUnavailable: "このMacではバックグラウンドサウンドを利用できません。",
         actionFailed: "完了できませんでした。"
     )
 
@@ -614,6 +656,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "화면이 꺼져도 Mac은 계속 작동합니다.",
         screenSaverTitle: "화면 보호기 시작",
         screenSaverCaption: "모든 디스플레이에서 바로 시작됩니다.",
+        backgroundSoundsTitle: "배경 사운드",
+        backgroundSoundsCaption: "빗소리나 백색 소음 등 내장 사운드를 재생하고 음량을 조절합니다.",
+        backgroundSoundsUnavailable: "이 Mac에서는 배경 사운드를 사용할 수 없습니다.",
         actionFailed: "완료할 수 없습니다."
     )
 
@@ -653,6 +698,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "显示器关闭后 Mac 继续运行。",
         screenSaverTitle: "启动屏幕保护程序",
         screenSaverCaption: "在所有显示器上立即启动。",
+        backgroundSoundsTitle: "背景音",
+        backgroundSoundsCaption: "播放 Mac 自带的雨声、白噪音等声音，单独调整音量。",
+        backgroundSoundsUnavailable: "这台 Mac 暂时无法使用系统背景音。",
         actionFailed: "无法完成。"
     )
 
@@ -692,6 +740,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "螢幕關閉後 Mac 仍繼續運作。",
         screenSaverTitle: "啟動螢幕保護程式",
         screenSaverCaption: "在所有顯示器上立即啟動。",
+        backgroundSoundsTitle: "背景聲音",
+        backgroundSoundsCaption: "播放 Mac 內建的雨聲、白噪音等聲音，單獨調整音量。",
+        backgroundSoundsUnavailable: "這部 Mac 目前無法使用背景聲音。",
         actionFailed: "無法完成。"
     )
 
@@ -731,6 +782,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "螢幕關閉後 Mac 仍繼續運作。",
         screenSaverTitle: "啟動螢幕保護程式",
         screenSaverCaption: "在所有顯示器上立即啟動。",
+        backgroundSoundsTitle: "背景聲音",
+        backgroundSoundsCaption: "播放 Mac 內置的雨聲、白噪音等聲音，獨立調校音量。",
+        backgroundSoundsUnavailable: "此 Mac 目前無法使用背景聲音。",
         actionFailed: "無法完成。"
     )
     static let uk = QuickToggleFeatureStrings(
@@ -769,6 +823,9 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "Mac продовжує працювати з вимкненим екраном.",
         screenSaverTitle: "Запустити зберігач екрана",
         screenSaverCaption: "Запускається одразу, на кожному дисплеї.",
+        backgroundSoundsTitle: "Фонові звуки",
+        backgroundSoundsCaption: "Відтворюйте вбудовані звуки, як-от дощ або білий шум, і регулюйте їхню гучність.",
+        backgroundSoundsUnavailable: "Фонові звуки недоступні на цьому Mac.",
         actionFailed: "Не вдалося завершити."
     )
 }

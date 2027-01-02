@@ -580,7 +580,7 @@ struct SettingsView: View {
         case .general:
             if let anchor = router.destination.sectionAnchor,
                [.panelConfiguration, .mixer, .soundOutputSwitcher,
-                .audioPriority, .musicBlocking].contains(anchor),
+                .audioPriority, .backgroundSounds, .musicBlocking].contains(anchor),
                sidebarItems.contains(where: { $0.destination == router.destination }) {
                 GeneralToolSettings(anchor: anchor)
             } else {

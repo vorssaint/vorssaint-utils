@@ -431,6 +431,7 @@ enum SettingsSearchSupport {
     private static let synonyms: [String: String] = [
         "storage": "disk", "drive": "disk", "ssd": "disk",
         "ram": "memory",
+        "白噪音": "背景音", "白噪声": "背景音", "白噪聲": "背景聲音", "white noise": "background sounds",
         "warn": "alert", "warning": "alert", "notify": "alert", "notification": "alert",
         "jiggle": "pointer slightly", "interval": "update every",
     ]
@@ -447,6 +448,7 @@ enum SettingsSearchSupport {
 
     /// The query itself, then the query with each synonym word replaced.
     private static func queryVariants(_ foldedQuery: String) -> [String] {
+        if let phrase = synonyms[foldedQuery] { return [foldedQuery, phrase] }
         let words = foldedQuery.split(separator: " ").map(String.init)
         let replaced = words.map { synonyms[$0] ?? $0 }
         guard replaced != words else { return [foldedQuery] }

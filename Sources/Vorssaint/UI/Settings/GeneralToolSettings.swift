@@ -47,6 +47,19 @@ struct GeneralToolSettings: View {
                         AudioPriorityDisclosure(initiallyExpanded: true, showsHeader: false)
                     }
                     .settingsSectionAnchor(.audioPriority, cornerRadius: 16)
+                case .backgroundSounds:
+                    if AppFeature.backgroundSounds.isAvailable {
+                        if let sounds = BackgroundSounds.system, sounds.isAvailable {
+                            BackgroundSoundsRow(sounds: sounds, layout: .library)
+                                .settingsSectionAnchor(.backgroundSounds, cornerRadius: 16)
+                        } else {
+                            let strings = FeatureStrings.quickToggles(l10n.language)
+                            SettingsCard(title: strings.backgroundSoundsTitle) {
+                                Text(strings.backgroundSoundsUnavailable)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 case .musicBlocking:
                     MusicBlockingSettings()
                         .settingsSectionAnchor(.musicBlocking, cornerRadius: 16)

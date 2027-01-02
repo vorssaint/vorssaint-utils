@@ -802,6 +802,7 @@ enum SettingsFeatureTests {
                 && backupKeys.contains(DefaultsKey.panelToggleOrder)
                 && backupKeys.contains(DefaultsKey.panelToggleDarkMode)
                 && backupKeys.contains(DefaultsKey.panelToggleKeyboardLight)
+                && backupKeys.contains(DefaultsKey.panelToggleBackgroundSounds)
                 && backupKeys.contains(DefaultsKey.panelToggleMicMute),
                "the quick toggles layout travels with the settings backup")
         suite.expect(backupKeys.contains(DefaultsKey.panelShowFanControl)
