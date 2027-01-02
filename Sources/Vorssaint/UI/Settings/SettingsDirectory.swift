@@ -124,7 +124,7 @@ enum SettingsDirectory {
                         rows.append(SettingsSidebarItem(
                             id: .setting(.keyboardBrightnessShortcuts), destination: destination,
                             title: FeatureStrings.brightness(language).keyboardLight,
-                            icon: "keyboard"))
+                            icon: "light.max"))
                     }
                     return rows
                 }
@@ -173,7 +173,9 @@ enum SettingsDirectory {
             SettingsSidebarSection(id: 2, title: categories.files, items: rows(2) + byGroup.files),
         ]
         let remaining = grouped.filter { ![0, 1, 2, 4].contains($0.id) }
-        return [featured[0]] + featured.dropFirst().filter { !$0.items.isEmpty } + remaining
+        return SettingsSidebarSupport.uniqueIcons(in:
+            [featured[0]] + featured.dropFirst().filter { !$0.items.isEmpty } + remaining
+        )
     }
 
     static func sidebarItems(_ s: Strings,
@@ -268,7 +270,11 @@ enum SettingsDirectory {
         let hoverDelay = hover || (hideFullscreen && state.on(DefaultsKey.notchHoverInFullscreen))
         let batteryRest = state.hardware.battery && state.batteryRest
         let tintedBattery = batteryRest && state.on(DefaultsKey.notchLowBatteryTint)
-        let islandTerms: [SettingsSearchTerms] = [
+        let indicatorTerms: [SettingsSearchTerms] = [
+            .init([FeatureStrings.notchIndicators(language).toolMessages], notch: .activity),
+            .init([FeatureStrings.recorder(language).pageTitle], feature: .screenRecorder, notch: .activity)
+        ]
+        let islandTerms: [SettingsSearchTerms] = indicatorTerms + [
             .init([notchEditor.layout, notch.size, notch.translucentBackground, notch.showOutline], notch: .layout),
             .init([notch.restingGlass], notch: .layout),
             .init([notch.restingGlassTransparency, notch.restingGlassFrost], notch: .layout,
@@ -315,6 +321,7 @@ enum SettingsDirectory {
                   when: tintedBattery && state.on(DefaultsKey.notchLowBatteryEarly)),
             .init([notchEditor.behavior, notchEditor.opening, s.quickToolShortcutToggle,
                    FeatureStrings.notchGestures(language).title, notch.hapticFeedback, notchEditor.reopening,
+                   notchEditor.alwaysReopenLastPage, notchEditor.rememberLastPageFor,
                    notchEditor.openActivity, notch.display, notch.hideInFullscreen, notchEditor.destinations,
                    notch.panel, notch.tools, notch.files, notch.captures, notchEditor.privacy, notch.showInCaptures,
                    notchEditor.hideMenuBarIcon], notch: .behavior),
@@ -348,6 +355,8 @@ enum SettingsDirectory {
                 // is hidden, so the hub is always the way back.
                 SettingsDirectoryItem(page: .features, title: FeatureStrings.hub(language).pageTitle,
                                        icon: "square.grid.2x2",
+                                       keywords: [FeatureStrings.featureCatalog(language).surveyTitle,
+                                                  FeatureStrings.hub(language).presetsTitle],
                                        featureKeywords: AppFeature.allCases.map {
                                         ($0, [$0.hubTitle(s, hub: FeatureStrings.hub(language), language: language)])
                                        }),
@@ -564,7 +573,7 @@ enum SettingsDirectory {
                                                  FeatureStrings.whatsAppDownloads(language).title,
                                                  FeatureStrings.whatsAppDownloads(language).automatic,
                                                  FeatureStrings.whatsAppDownloads(language).fileTypes]),
-                SettingsDirectoryItem(page: .homebrew, title: s.homebrewName, icon: "shippingbox"),
+                SettingsDirectoryItem(page: .homebrew, title: s.homebrewName, icon: "mug"),
                 SettingsDirectoryItem(page: .uninstaller, title: s.uninstallerName, icon: "trash",
                                       keywords: [s.uninstallerCommandBarToggle, s.uninstallerWatchTrashToggle]),
                 SettingsDirectoryItem(page: .killProcess,
@@ -591,7 +600,7 @@ enum SettingsDirectory {
                                       ]),
                 SettingsDirectoryItem(page: .commandBar,
                                       title: FeatureStrings.commandBar(language).pageTitle,
-                                      icon: "command",
+                                      icon: "magnifyingglass",
                                       keywords: [FeatureStrings.commandBar(language).openButton,
                                                  FeatureStrings.commandBar(language).searchPlaceholder,
                                                  FeatureStrings.commandBar(language).appCenterTitle,
@@ -625,6 +634,12 @@ enum SettingsDirectory {
                                         .screenCaptureFeatureKeywords(s, language: language)),
                 SettingsDirectoryItem(page: .urlCleaner, title: s.urlCleanerName, icon: "link"),
                 SettingsDirectoryItem(page: .keyDebounce, title: s.keyDebounceName, icon: "keyboard"),
+                SettingsDirectoryItem(page: .keyRemapping,
+                                      title: FeatureStrings.keyboardRemapping(language)[.pageTitle],
+                                      icon: "keyboard.badge.ellipsis",
+                                      featureKeywords: [
+                                        (.keyRemapping, ["key remapping", "remap keys", "key mapping"]),
+                                      ]),
                 SettingsDirectoryItem(page: .superKey,
                                       title: FeatureStrings.superKey(language).pageTitle,
                                       icon: superKeySource.systemImage,
@@ -637,7 +652,8 @@ enum SettingsDirectory {
                                       keywords: [FeatureStrings.snippets(language).triggerLabel,
                                                  FeatureStrings.snippets(language).addButton,
                                                  FeatureStrings.snippets(language).soundPickerLabel,
-                                                 FeatureStrings.snippets(language).soundToggle]),
+                                                 FeatureStrings.snippets(language).soundToggle,
+                                                 FeatureStrings.snippets(language).libraryTitle]),
                 SettingsDirectoryItem(page: .radialMenu,
                                       title: FeatureStrings.radialMenu(language).pageTitle,
                                       icon: "circle.grid.cross",

@@ -7,6 +7,8 @@ import SwiftUI
 /// and a small footer. Selection is driven by the service so the key monitor
 /// (arrows, Enter, ⌘digits) and the mouse agree on one source of truth.
 struct SnippetLibraryView: View {
+    /// Inside the island, which already draws the surface and sets the width.
+    var inIsland = false
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var library = SnippetLibraryService.shared
     @FocusState private var searchFocused: Bool
@@ -23,9 +25,11 @@ struct SnippetLibraryView: View {
             Divider()
             footer
         }
-        .frame(width: 460)
-        .background(HUDBackdrop(cornerRadius: 22, contrast: .high))
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .frame(width: inIsland ? CommandBarView.width : 460)
+        .background {
+            if !inIsland { HUDBackdrop(cornerRadius: 22, contrast: .high) }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: inIsland ? 0 : 22, style: .continuous))
         .onChange(of: library.presentationID) { _, _ in
             searchFocused = true
         }
@@ -156,7 +160,8 @@ struct SnippetLibraryView: View {
                     }
                     Text(preview(of: snippet))
                         .font(.caption)
-                        .foregroundStyle(selected ? .secondary : .tertiary)
+                        // The island's black leaves the faintest level unreadable.
+                        .foregroundStyle(selected || inIsland ? .secondary : .tertiary)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -190,7 +195,7 @@ struct SnippetLibraryView: View {
         HStack(spacing: 6) {
             Text(text.libraryFooterHint)
                 .font(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(inIsland ? .secondary : .tertiary)
             Spacer()
             Button(text.manageButton) {
                 openSnippetSettings()

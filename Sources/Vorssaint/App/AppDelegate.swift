@@ -211,13 +211,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 var features: [AppFeature] = [
                     .scrollInverter, .scrollHorizontal, .scrollZoom, .scrollSpeed, .focusFollowsMouse, .smoothScroll, .linearScroll, .mouseNavigation, .switcher,
                     .dockPreview, .finderCutPaste, .finderRename, .autoQuit, .dockClick,
-                    .middleClick, .windowMaximizer, .keyboardDebounce, .windowLayout,
+                    .middleClick, .windowMaximizer, .keyboardDebounce, .keyRemapping, .windowLayout,
                     .textSnippets, .brightness, .radialMenu, .mouseButtonShortcuts,
                     .mouseClickDebounce, .superKey, .quitWindowProtection, .mixer, .musicBlock, .notch,
                 ]
                 // Cleaning Mode owns these taps until it releases the lock.
                 if AppFeature.cleaningMode.isAvailable && CleaningModeManager.shared.isActive {
-                    features.removeAll { [.keyboardDebounce, .mouseClickDebounce, .middleClick,
+                    features.removeAll { [.keyboardDebounce, .keyRemapping, .mouseClickDebounce, .middleClick,
                                           .mouseNavigation, .mouseButtonShortcuts, .radialMenu].contains($0) }
                 }
                 FeatureRuntime.shared.sync(features)
@@ -399,6 +399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         WindowMaximizer.shared.stop()
         WindowLayoutService.shared.suspend()
         KeyboardDebounceService.shared.suspend()
+        KeyboardRemappingService.shared.suspend()
         MouseClickDebounceService.shared.suspend()
         TextSnippetService.shared.suspend()
         // Takes the Super key mapping back out before the process goes away.
@@ -2030,7 +2031,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             : nil) ?? NSScreen.withMouse
         let createdWindow = settingsWindow == nil
         if settingsWindow == nil {
-            let host = NSHostingController(rootView: SettingsView())
+            let settingsUndoManager = UndoManager()
+            let host = NSHostingController(
+                rootView: SettingsView(sidebarUndoManager: settingsUndoManager))
             // Empty on purpose: any automatic option here (.intrinsicContentSize,
             // .maxSize, .preferredContentSize) lets SwiftUI's content - which
             // varies wildly page to page, from a short toggle list to Kill
@@ -2040,6 +2043,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             // explicit sizing below plus ordinary user drag-resize.
             host.sizingOptions = []
             let window = SettingsWindow(contentViewController: host)
+            window.settingsUndoManager = settingsUndoManager
             window.isMouseButtonCaptureActive = { MouseButtonShortcutService.isCaptureActive }
             // .miniaturizable so the Window menu's Minimize (Cmd+M) actually works.
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]

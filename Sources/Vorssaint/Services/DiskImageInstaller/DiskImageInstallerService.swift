@@ -256,9 +256,11 @@ final class DiskImageInstallerService {
     /// Copying and verifying take a few seconds with nothing else on screen,
     /// which reads as a failure. A quiet floating card keeps the wait honest.
     private func showProgress(for candidate: Candidate, strings: DiskImageInstallerStrings) {
+        let message = String(format: strings.installingFormat, candidate.displayName)
+        if NotchService.shared.showPrompt(.appInstall, symbol: "arrow.down.app", message: message) { return }
         let host = NSHostingController(rootView: DiskImageInstallProgressView(
             icon: NSWorkspace.shared.icon(forFile: candidate.appURL.path),
-            message: String(format: strings.installingFormat, candidate.displayName)))
+            message: message))
         host.view.layoutSubtreeIfNeeded()
         let size = host.view.fittingSize
 
@@ -280,6 +282,7 @@ final class DiskImageInstallerService {
     }
 
     private func hideProgress() {
+        NotchService.shared.retractPrompt(.appInstall)
         progressPanel?.orderOut(nil)
         progressPanel?.contentViewController = nil
     }

@@ -59,8 +59,8 @@ extension FeatureStrings {
 extension WallpaperFeatureStrings {
     static let enUS = WallpaperFeatureStrings(
         pageTitle: "Wallpaper",
-        hubDescription: "Pick a still wallpaper without opening System Settings",
-        panelDescription: "Pick a still wallpaper without opening System Settings.",
+        hubDescription: "Pick a still wallpaper, optionally for all Spaces, without opening System Settings",
+        panelDescription: "Pick a still wallpaper, optionally for all Spaces, without opening System Settings.",
         filterAll: "All",
         filterOwn: "Your pictures",
         filterApple: "Apple",
@@ -85,8 +85,8 @@ extension WallpaperFeatureStrings {
 
     static let nl = WallpaperFeatureStrings(
         pageTitle: "Achtergrond",
-        hubDescription: "Kies een stilstaande achtergrond zonder Systeeminstellingen te openen",
-        panelDescription: "Kies een stilstaande achtergrond zonder Systeeminstellingen te openen.",
+        hubDescription: "Kies een stilstaande achtergrond, eventueel voor alle Spaces, zonder Systeeminstellingen te openen",
+        panelDescription: "Kies een stilstaande achtergrond, eventueel voor alle Spaces, zonder Systeeminstellingen te openen.",
         filterAll: "Alles",
         filterOwn: "Je afbeeldingen",
         filterApple: "Apple",
@@ -111,8 +111,8 @@ extension WallpaperFeatureStrings {
 
     static let ptBR = WallpaperFeatureStrings(
         pageTitle: "Papel de parede",
-        hubDescription: "Escolha um papel de parede sem abrir os Ajustes do Sistema",
-        panelDescription: "Escolha um papel de parede sem abrir os Ajustes do Sistema.",
+        hubDescription: "Escolha um papel de parede, se quiser para todos os Spaces, sem abrir os Ajustes do Sistema",
+        panelDescription: "Escolha um papel de parede, se quiser para todos os Spaces, sem abrir os Ajustes do Sistema.",
         filterAll: "Todos",
         filterOwn: "Somente próprios",
         filterApple: "Somente da Apple",
@@ -137,8 +137,8 @@ extension WallpaperFeatureStrings {
 
     static let tr = WallpaperFeatureStrings(
         pageTitle: "Duvar kağıdı",
-        hubDescription: "Sistem Ayarları’nı açmadan sabit bir duvar kağıdı seçin",
-        panelDescription: "Sistem Ayarları’nı açmadan sabit bir duvar kağıdı seçin.",
+        hubDescription: "Sistem Ayarları’nı açmadan sabit bir duvar kağıdı seçin, isterseniz tüm Spaces için",
+        panelDescription: "Sistem Ayarları’nı açmadan sabit bir duvar kağıdı seçin, isterseniz tüm Spaces için.",
         filterAll: "Tümü",
         filterOwn: "Sadece sizinki",
         filterApple: "Sadece Apple",
@@ -163,8 +163,8 @@ extension WallpaperFeatureStrings {
 
     static let ru = WallpaperFeatureStrings(
         pageTitle: "Обои",
-        hubDescription: "Выберите статичные обои без открытия Системных настроек",
-        panelDescription: "Выберите статичные обои без открытия Системных настроек.",
+        hubDescription: "Выберите статичные обои, при желании для всех Space, без открытия Системных настроек",
+        panelDescription: "Выберите статичные обои, при желании для всех Space, без открытия Системных настроек.",
         filterAll: "Все",
         filterOwn: "Только свои",
         filterApple: "Только Apple",
@@ -189,8 +189,8 @@ extension WallpaperFeatureStrings {
 
     static let es = WallpaperFeatureStrings(
         pageTitle: "Fondo de pantalla",
-        hubDescription: "Elige un fondo fijo sin abrir Ajustes del Sistema",
-        panelDescription: "Elige un fondo fijo sin abrir Ajustes del Sistema.",
+        hubDescription: "Elige un fondo fijo, si quieres para todos los Spaces, sin abrir Ajustes del Sistema",
+        panelDescription: "Elige un fondo fijo, si quieres para todos los Spaces, sin abrir Ajustes del Sistema.",
         filterAll: "Todos",
         filterOwn: "Solo propios",
         filterApple: "Solo de Apple",
@@ -214,8 +214,8 @@ extension WallpaperFeatureStrings {
     )
     static let ca = WallpaperFeatureStrings(
         pageTitle: "Fons de pantalla",
-        hubDescription: "Tria un fons de pantalla estàtic sense obrir l’app Configuració del Sistema",
-        panelDescription: "Tria un fons de pantalla estàtic sense obrir l’app Configuració del Sistema.",
+        hubDescription: "Tria un fons de pantalla estàtic, si vols per a tots els Spaces, sense obrir l’app Configuració del Sistema",
+        panelDescription: "Tria un fons de pantalla estàtic, si vols per a tots els Spaces, sense obrir l’app Configuració del Sistema.",
         filterAll: "Tots",
         filterOwn: "Imatges pròpies",
         filterApple: "Apple",
@@ -239,8 +239,8 @@ extension WallpaperFeatureStrings {
     )
     static let sk = WallpaperFeatureStrings(
         pageTitle: "Pozadie",
-        hubDescription: "Vyberte statické pozadie bez otvárania Systémových nastavení",
-        panelDescription: "Vyberte statické pozadie bez otvárania Systémových nastavení.",
+        hubDescription: "Vyberte statické pozadie, voliteľne pre všetky plochy, bez otvárania Systémových nastavení",
+        panelDescription: "Vyberte statické pozadie, voliteľne pre všetky plochy, bez otvárania Systémových nastavení.",
         filterAll: "Všetky",
         filterOwn: "Vaše obrázky",
         filterApple: "Apple",
@@ -265,8 +265,8 @@ extension WallpaperFeatureStrings {
 
     static let cs = WallpaperFeatureStrings(
         pageTitle: "Pozadí",
-        hubDescription: "Vyberte statické pozadí bez otevírání Nastavení systému",
-        panelDescription: "Vyberte statické pozadí bez otevírání Nastavení systému.",
+        hubDescription: "Vyberte statické pozadí, volitelně pro všechny plochy, bez otevírání Nastavení systému",
+        panelDescription: "Vyberte statické pozadí, volitelně pro všechny plochy, bez otevírání Nastavení systému.",
         filterAll: "Všechny",
         filterOwn: "Vaše obrázky",
         filterApple: "Apple",
@@ -291,8 +291,8 @@ extension WallpaperFeatureStrings {
 
     static let de = WallpaperFeatureStrings(
         pageTitle: "Hintergrundbild",
-        hubDescription: "Wähle ein Standbild ohne die Systemeinstellungen zu öffnen",
-        panelDescription: "Wähle ein Standbild ohne die Systemeinstellungen zu öffnen.",
+        hubDescription: "Wähle ein Standbild, auf Wunsch für alle Spaces, ohne die Systemeinstellungen zu öffnen",
+        panelDescription: "Wähle ein Standbild, auf Wunsch für alle Spaces, ohne die Systemeinstellungen zu öffnen.",
         filterAll: "Alle",
         filterOwn: "Nur eigene",
         filterApple: "Nur Apple",
@@ -317,8 +317,8 @@ extension WallpaperFeatureStrings {
 
     static let fr = WallpaperFeatureStrings(
         pageTitle: "Fond d’écran",
-        hubDescription: "Choisissez une image fixe sans ouvrir Réglages Système",
-        panelDescription: "Choisissez une image fixe sans ouvrir Réglages Système.",
+        hubDescription: "Choisissez une image fixe, au besoin pour tous les Spaces, sans ouvrir Réglages Système",
+        panelDescription: "Choisissez une image fixe, au besoin pour tous les Spaces, sans ouvrir Réglages Système.",
         filterAll: "Tous",
         filterOwn: "Seulement les vôtres",
         filterApple: "Seulement Apple",
@@ -343,8 +343,8 @@ extension WallpaperFeatureStrings {
 
     static let it = WallpaperFeatureStrings(
         pageTitle: "Sfondo",
-        hubDescription: "Scegli uno sfondo fisso senza aprire Impostazioni di Sistema",
-        panelDescription: "Scegli uno sfondo fisso senza aprire Impostazioni di Sistema.",
+        hubDescription: "Scegli uno sfondo fisso, volendo per tutti gli Spaces, senza aprire Impostazioni di Sistema",
+        panelDescription: "Scegli uno sfondo fisso, volendo per tutti gli Spaces, senza aprire Impostazioni di Sistema.",
         filterAll: "Tutti",
         filterOwn: "Solo i tuoi",
         filterApple: "Solo Apple",
@@ -369,8 +369,8 @@ extension WallpaperFeatureStrings {
 
     static let ja = WallpaperFeatureStrings(
         pageTitle: "壁紙",
-        hubDescription: "システム設定を開かずに静止壁紙を選べます",
-        panelDescription: "システム設定を開かずに静止壁紙を選べます。",
+        hubDescription: "システム設定を開かずに静止壁紙を選べます。すべてのスペースへの表示も選べます",
+        panelDescription: "システム設定を開かずに静止壁紙を選べます。すべてのスペースへの表示も選べます。",
         filterAll: "すべて",
         filterOwn: "自分のみ",
         filterApple: "Appleのみ",
@@ -395,8 +395,8 @@ extension WallpaperFeatureStrings {
 
     static let ko = WallpaperFeatureStrings(
         pageTitle: "배경화면",
-        hubDescription: "시스템 설정을 열지 않고 고정 배경을 고릅니다",
-        panelDescription: "시스템 설정을 열지 않고 고정 배경을 고릅니다.",
+        hubDescription: "시스템 설정을 열지 않고 고정 배경을 고르며, 모든 Space에 표시할 수도 있습니다",
+        panelDescription: "시스템 설정을 열지 않고 고정 배경을 고르며, 모든 Space에 표시할 수도 있습니다.",
         filterAll: "전체",
         filterOwn: "내 사진만",
         filterApple: "Apple만",
@@ -420,8 +420,8 @@ extension WallpaperFeatureStrings {
     )
     static let uk = WallpaperFeatureStrings(
         pageTitle: "Шпалера",
-        hubDescription: "Вибирайте статичну шпалеру, не відкриваючи Системні параметри",
-        panelDescription: "Вибирайте статичну шпалеру, не відкриваючи Системні параметри.",
+        hubDescription: "Вибирайте статичну шпалеру, за бажанням для всіх Space, не відкриваючи Системні параметри",
+        panelDescription: "Вибирайте статичну шпалеру, за бажанням для всіх Space, не відкриваючи Системні параметри.",
         filterAll: "Усі",
         filterOwn: "Ваші зображення",
         filterApple: "Apple",
@@ -446,8 +446,8 @@ extension WallpaperFeatureStrings {
 
     static let zhHans = WallpaperFeatureStrings(
         pageTitle: "壁纸",
-        hubDescription: "无需打开系统设置即可选择静态壁纸",
-        panelDescription: "无需打开系统设置即可选择静态壁纸。",
+        hubDescription: "无需打开系统设置即可选择静态壁纸，还可在所有空间显示",
+        panelDescription: "无需打开系统设置即可选择静态壁纸，还可在所有空间显示。",
         filterAll: "全部",
         filterOwn: "仅自己的",
         filterApple: "仅 Apple",
@@ -472,8 +472,8 @@ extension WallpaperFeatureStrings {
 
     static let zhTW = WallpaperFeatureStrings(
         pageTitle: "桌布",
-        hubDescription: "不必打開系統設定即可選擇靜態桌布",
-        panelDescription: "不必打開系統設定即可選擇靜態桌布。",
+        hubDescription: "不必打開系統設定即可選擇靜態桌布，還可在所有空間顯示",
+        panelDescription: "不必打開系統設定即可選擇靜態桌布，還可在所有空間顯示。",
         filterAll: "全部",
         filterOwn: "僅自己的",
         filterApple: "僅 Apple",
@@ -498,8 +498,8 @@ extension WallpaperFeatureStrings {
 
     static let zhHK = WallpaperFeatureStrings(
         pageTitle: "桌布",
-        hubDescription: "唔使開系統設定都可以揀靜態桌布",
-        panelDescription: "唔使開系統設定都可以揀靜態桌布。",
+        hubDescription: "唔使開系統設定都可以揀靜態桌布，仲可以喺所有空間顯示",
+        panelDescription: "唔使開系統設定都可以揀靜態桌布，仲可以喺所有空間顯示。",
         filterAll: "全部",
         filterOwn: "淨係自己嘅",
         filterApple: "淨係 Apple",

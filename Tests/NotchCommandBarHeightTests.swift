@@ -11,9 +11,11 @@ enum NotchCommandBarHeightTests {
         func islandDidClose() { closings += 1 }
     }
     enum CommandBarService { static let shared = Bar() }
+    enum SnippetLibraryService { static let shared = Bar() }
 
     class State {
         var showingCommandBar = true
+        var barShowsSnippets = false
         var commandBarHeight: CGFloat?
         var measuredCommandBarHeight: CGFloat?
         /// The bar's height each time the island was asked to fit it.
@@ -55,5 +57,9 @@ enum NotchCommandBarHeightTests {
         nextTurn()
         suite.expect(service.resizes.count == 1 && service.measuredCommandBarHeight == nil,
                      "a bar the island no longer shows leaves no height behind")
+        service.barShowsSnippets = true
+        service.commandBarDidClose()
+        suite.expect(SnippetLibraryService.shared.closings == 1 && CommandBarService.shared.closings == 1,
+                     "the list that held the island's bar is the one told it closed")
     }
 }
