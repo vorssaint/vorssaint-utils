@@ -2292,7 +2292,13 @@ final class AppSwitcher: ObservableObject {
         invalidateSecureInputReplays()
         pendingShow?.cancel()
         pendingShow = nil
+        let panelWasVisible = panel?.isVisible == true
         panel?.orderOut(nil)
+        // AppKit hands the removal to the window server with the next
+        // transaction. Activating the selection waits on other apps in this
+        // same turn, so without the flush a slow one keeps the panel on
+        // screen, over everything, until it answers.
+        if panelWasVisible { CATransaction.flush() }
         unregisterSecureInputActionHotKeys()
         sessionItems = []
         sessionCloseTargets = [:]
@@ -2393,10 +2399,7 @@ final class AppSwitcher: ObservableObject {
         hoverAnchor = NSEvent.mouseLocation
         panel.setFrame(centeredFrame(for: currentPanelSize), display: true)
         panel.invalidateShadow()
-        let animationBehavior = panel.animationBehavior
-        panel.animationBehavior = .none
         panel.orderFrontRegardless()
-        panel.animationBehavior = animationBehavior
     }
 
     /// A click outside cancels before the event continues through the session
@@ -2719,6 +2722,9 @@ final class AppSwitcher: ObservableObject {
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
+        // No fade either way: a fading panel stays on screen until the main
+        // thread is free to finish it.
+        panel.animationBehavior = .none
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         panel.contentViewController = NSHostingController(rootView: SwitcherView().environmentObject(self))
         self.panel = panel

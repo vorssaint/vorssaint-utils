@@ -90,8 +90,15 @@ enum SwitcherHoverSelectionTests {
         var isVisible = true
         let contentViewController: NSViewController? = nil
         let frame = CGRect(x: 0, y: 0, width: 600, height: 300)
-        func orderOut(_ sender: Any?) { isVisible = false }
+        func orderOut(_ sender: Any?) {
+            isVisible = false
+            Screen.pendingRemovals += 1
+        }
     }
+    /// What the window server still shows: an ordered-out panel stays on
+    /// screen until the transaction that carries its removal is sent.
+    enum Screen { static var pendingRemovals = 0 }
+    enum CATransaction { static func flush() { Screen.pendingRemovals = 0 } }
     struct Instant {
         let time: TimeInterval
         static func now() -> Instant { Instant(time: Queue.time) }
@@ -681,6 +688,15 @@ enum SwitcherHoverSelectionTests {
         Queue.advance(to: 0.4)
         suite.expect(Activator.activated == [nextID] && !normal.sessionActive,
                      "closing the selection advances it and resumes a pending release in the same session")
+        Screen.pendingRemovals = 0
+        let released = fresh()
+        var removalsAtActivation: Int?
+        Activator.onActivation = { _ in removalsAtActivation = Screen.pendingRemovals }
+        released.commitSession()
+        Activator.onActivation = nil
+        suite.expect(removalsAtActivation == 0 && released.panel?.isVisible == false,
+                     "the panel has left the screen before the switcher waits on the app it activates")
+
         let retrying = fresh()
         let retryTarget = retrying.windows[2]
         retrying.closeWindow(retryTarget)
