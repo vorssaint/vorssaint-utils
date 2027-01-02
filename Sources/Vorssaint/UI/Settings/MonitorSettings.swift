@@ -126,12 +126,14 @@ struct MonitorSettings: View {
                                    selected: appearance == .values) { metricAppearance = "values" }
                 MenuBarStyleChoice(appearance: .bars, title: appearanceStrings.bars,
                                    selected: appearance == .bars) { metricAppearance = "bars" }
+                MenuBarStyleChoice(appearance: .sparklines, title: appearanceStrings.sparklines,
+                                   selected: appearance == .sparklines) { metricAppearance = "sparklines" }
             }
             Text(appearanceStrings.caption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if appearance == .bars {
+            if appearance == .bars || appearance == .sparklines {
                 MenuBarUsageBarSettings(strings: appearanceStrings)
             } else {
                 SettingsRow(symbol: "thermometer.medium", title: l10n.s.monitorCombineTemperatures,
@@ -317,6 +319,11 @@ private struct MenuBarStyleChoice: View {
                 bar(label: "CPU", fraction: 0.42)
                 bar(label: "RAM", fraction: 0.61)
             }
+        case .sparklines:
+            HStack(spacing: 10) {
+                graph(label: "CPU", values: [0.2, 0.35, 0.25, 0.6, 0.45, 0.7, 0.42])
+                graph(label: "RAM", values: [0.5, 0.52, 0.55, 0.54, 0.6, 0.58, 0.61])
+            }
         }
     }
 
@@ -326,6 +333,26 @@ private struct MenuBarStyleChoice: View {
                 .font(.system(size: 6.6, weight: .medium))
             Text(value)
                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
+        }
+        .foregroundStyle(.white)
+    }
+
+    private func graph(label: String, values: [CGFloat]) -> some View {
+        HStack(spacing: 2) {
+            VStack(spacing: -1.8) {
+                ForEach(Array(label.enumerated()), id: \.offset) { _, character in
+                    Text(String(character))
+                        .font(.system(size: 6.1, weight: .semibold))
+                }
+            }
+            HStack(alignment: .bottom, spacing: 1) {
+                ForEach(Array(values.enumerated()), id: \.offset) { _, value in
+                    Rectangle()
+                        .fill(Color(red: 0.39, green: 0.82, blue: 1.0))
+                        .frame(width: 2, height: 18 * value)
+                }
+            }
+            .frame(height: 18, alignment: .bottom)
         }
         .foregroundStyle(.white)
     }
@@ -462,8 +489,11 @@ private struct MenuBarUsageBarSettings: View {
     @AppStorage(DefaultsKey.menuBarUsageBarNormalColor) private var normalColor = MenuBarUsageBarSupport.defaultNormalColor
     @AppStorage(DefaultsKey.menuBarUsageBarElevatedColor) private var elevatedColor = MenuBarUsageBarSupport.defaultElevatedColor
     @AppStorage(DefaultsKey.menuBarUsageBarCriticalColor) private var criticalColor = MenuBarUsageBarSupport.defaultCriticalColor
+    @AppStorage(DefaultsKey.menuBarNetworkDownloadColor) private var downloadColor = MenuBarUsageBarSupport.defaultNetworkDownloadColor
+    @AppStorage(DefaultsKey.menuBarNetworkUploadColor) private var uploadColor = MenuBarUsageBarSupport.defaultNetworkUploadColor
     @AppStorage(DefaultsKey.menuBarUsageBarMediumThreshold) private var mediumThreshold = MenuBarUsageBarSupport.defaultMediumThreshold
     @AppStorage(DefaultsKey.menuBarUsageBarHighThreshold) private var highThreshold = MenuBarUsageBarSupport.defaultHighThreshold
+    @AppStorage(DefaultsKey.menuBarMetricAppearance) private var metricAppearance = "values"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -482,6 +512,22 @@ private struct MenuBarUsageBarSettings: View {
                         selection: colorBinding($criticalColor,
                                                 fallback: MenuBarUsageBarSupport.defaultCriticalColor),
                         supportsOpacity: false)
+
+            // Network's up/down colors are only ever drawn in Histogram mode
+            // (Bars mode shows network as plain numeric rates, not a colored
+            // graph) — a Normal/Medium/High usage level doesn't apply to a
+            // direction, so these two live alongside rather than replacing
+            // any of the three above.
+            if MenuBarMetricAppearance(rawValue: Defaults.sanitizedMenuBarMetricAppearance(metricAppearance)) == .sparklines {
+                ColorPicker(strings.downloadColor,
+                            selection: colorBinding($downloadColor,
+                                                    fallback: MenuBarUsageBarSupport.defaultNetworkDownloadColor),
+                            supportsOpacity: false)
+                ColorPicker(strings.uploadColor,
+                            selection: colorBinding($uploadColor,
+                                                    fallback: MenuBarUsageBarSupport.defaultNetworkUploadColor),
+                            supportsOpacity: false)
+            }
 
             Divider()
 
@@ -534,6 +580,10 @@ private struct MenuBarUsageBarSettings: View {
                                                                  fallback: MenuBarUsageBarSupport.defaultElevatedColor)
         criticalColor = MenuBarUsageBarSupport.sanitizedColorHex(criticalColor,
                                                                  fallback: MenuBarUsageBarSupport.defaultCriticalColor)
+        downloadColor = MenuBarUsageBarSupport.sanitizedColorHex(downloadColor,
+                                                                 fallback: MenuBarUsageBarSupport.defaultNetworkDownloadColor)
+        uploadColor = MenuBarUsageBarSupport.sanitizedColorHex(uploadColor,
+                                                               fallback: MenuBarUsageBarSupport.defaultNetworkUploadColor)
         let thresholds = MenuBarUsageBarSupport.thresholds(medium: mediumThreshold,
                                                            high: highThreshold)
         mediumThreshold = thresholds.medium

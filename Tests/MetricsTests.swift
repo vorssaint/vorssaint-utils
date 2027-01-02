@@ -21,6 +21,7 @@ struct MetricsTests {
             ("metrics", {
                 MetricsFeatureTests.run(suite)
                 DiskCapacityTests.run(suite)
+                DiskUsageHistoryTests.run(suite)
                 MenuBarBatteryWarningTests.run(suite)
                 ProcessNameContract.run(suite)
                 SystemMonitorCPUTests.run(suite)
