@@ -41,6 +41,7 @@ private struct SettingsSectionFocusModifier: ViewModifier {
 
     @ObservedObject private var router = SettingsRouter.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.settingsFocusedFeature) private var focusedFeature
     @State private var focusedAnchor: SettingsSectionAnchor?
     @State private var lastFocusedAnchor: SettingsSectionAnchor?
     @State private var highlightID = UUID()
@@ -116,9 +117,25 @@ private struct SettingsSectionFocusModifier: ViewModifier {
         }
     }
 
+    /// Pages that draw only the feature picked in the sidebar.
+    private var showsOneFeature: Bool {
+        switch page {
+        case .general, .energy, .mouse, .switcher, .dock, .cutPaste, .clipboard, .windowLayout:
+            return focusedFeature != nil
+        default:
+            return false
+        }
+    }
+
     /// Centered, so the section lands in the middle of the eye line rather
     /// than at an edge of the window.
     private func focus(_ anchor: SettingsSectionAnchor, using proxy: ScrollViewProxy) {
+        // The page is this feature alone, already at the top and named in the
+        // header: there is nothing to scroll to or to point out.
+        if showsOneFeature, focusedFeature?.settingsDestination.sectionAnchor == anchor {
+            focusedAnchor = nil
+            return
+        }
         // These destinations render just the selected tool at the top.
         // Scrolling their newly created view twice only delays navigation.
         if page == .general || page == .energy {

@@ -22,3 +22,4 @@
 "NSNetworkVolumesUsageDescription" = "El Vorssaint organitza les descàrregues confirmades del WhatsApp a la carpeta de destinació que tries expressament. El Netejador també cerca captures oblidades si hi deses les captures.";
 "NSRemovableVolumesUsageDescription" = "El Vorssaint organitza les descàrregues confirmades del WhatsApp a la carpeta de destinació que tries expressament. El Netejador també cerca captures oblidades si hi deses les captures.";
 "NSCalendarsFullAccessUsageDescription" = "Mostra les cites properes a l’osca. Els esdeveniments del calendari es queden en aquest Mac.";
+"NSFocusStatusUsageDescription" = "Permet que la Dynamic Island mostri si hi ha un mode de concentració activat.";

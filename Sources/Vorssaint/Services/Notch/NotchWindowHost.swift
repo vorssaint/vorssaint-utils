@@ -95,7 +95,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         canvas.islandMinX = { [weak self] size in self?.islandMinX(size) }
         canvas.stageCentreX = { [weak self] in
             guard let self else { return nil }
-            return self.currentGeometry.screen.midX - self.panel.frame.minX - self.canvas.convert(CGPoint.zero, to: nil).x
+            return self.currentGeometry.cameraCenterX - self.panel.frame.minX - self.canvas.convert(CGPoint.zero, to: nil).x
         }
         canvas.fileDropEnded = { [weak self] in self?.fileDropDidEnd() }
         canvas.setFloatingGap(geometry.floatingGap)
@@ -1056,6 +1056,14 @@ final class NotchPanel: NSPanel, NotchWaveHold, ShelfPresentationWindow {
     static let restingLevel = NSWindow.Level.statusBar
     static let normalLevel = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
     static let fullscreenLevel = NSWindow.Level.floating
+    override init(contentRect: NSRect, styleMask: NSWindow.StyleMask, backing: NSWindow.BackingStoreType,
+                  defer flag: Bool) {
+        super.init(contentRect: contentRect, styleMask: styleMask, backing: backing, defer: flag)
+        // A held click on this borderless overlay must not start a window drag
+        // that exposes its rectangular frame around the masked island.
+        isMovableByWindowBackground = false
+    }
+
     private(set) var shelfPresentationID = UUID()
     var acceptsKeyFocus = false {
         didSet { if !acceptsKeyFocus { shelfPresentationID = UUID() } }

@@ -189,6 +189,13 @@ enum PreferencesFeatureTests {
                "valid keep-awake active icon is preserved")
         suite.expect(Defaults.sanitizedKeepAwakeActiveIcon("bad") == .vorssaint,
                "invalid keep-awake active icon falls back to the Vorssaint glyph")
+        suite.expect(Defaults.sanitizedKeepAwakeActiveIcon("symbol:tortoise.fill").systemSymbolName == "tortoise.fill"
+                     && KeepAwakeActiveIcon(symbolName: "tortoise.fill").rawValue == "symbol:tortoise.fill"
+                     && KeepAwakeActiveIcon(symbolName: "eye.fill") == .eye
+                     && KeepAwakeActiveIcon(rawValue: "symbol:eye.fill") == .eye
+                     && Defaults.sanitizedKeepAwakeActiveIcon("symbol: ") == .vorssaint
+                     && KeepAwakeActiveIcon.allCases.allSatisfy { KeepAwakeActiveIcon(rawValue: $0.rawValue) == $0 },
+               "keep-awake takes any symbol from the picker, and a suggested one stays itself")
         suite.expect(KeepAwakeActiveIcon.eye.systemSymbolName == "eye.fill",
                "keep-awake eye option maps to its menu bar symbol")
         suite.expect(registeredDefaults[DefaultsKey.menuBarIconSymbol] as? String == "",
@@ -200,10 +207,6 @@ enum PreferencesFeatureTests {
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.menuBarIconSymbol),
                "the chosen menu bar symbol follows settings backups")
         let symbolExists: (String) -> Bool = { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil }
-        suite.expect(Defaults.menuBarIconSymbolToSave(typed: " bolt.fill ", opening: "", exists: symbolExists) == "bolt.fill"
-                     && Defaults.menuBarIconSymbolToSave(typed: "bolt.fil", opening: "star.fill", exists: symbolExists) == "star.fill"
-                     && Defaults.menuBarIconSymbolToSave(typed: "  ", opening: "star.fill", exists: symbolExists) == "",
-               "a typed menu bar symbol applies when this Mac has it, blank brings back the glyph, anything else keeps the opening icon")
         let gallery = Defaults.menuBarIconGallery
         suite.expect(gallery.count >= 30 && Set(gallery).count == gallery.count
                      && gallery.allSatisfy { !$0.isEmpty && Defaults.sanitizedMenuBarIconSymbol($0) == $0 },

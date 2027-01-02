@@ -290,6 +290,9 @@ if (( TEST )); then
         Sources/Vorssaint/Core/NotchStrings.swift
         Sources/Vorssaint/Core/NotchTourStrings.swift
         Sources/Vorssaint/Core/NotchEditorStrings.swift
+        Sources/Vorssaint/Core/NotchIndicatorStrings.swift
+        Sources/Vorssaint/Core/SymbolCatalog.swift
+        Sources/Vorssaint/Core/SymbolPickerStrings.swift
         Sources/Vorssaint/UI/Settings/NotchSettingsTabRow.swift
         Sources/Vorssaint/Core/NotchActivityStrings.swift
         Sources/Vorssaint/Services/Notch/NotchTimerSupport.swift
@@ -309,6 +312,12 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Notch/NotchWatchSupport.swift
         Sources/Vorssaint/Core/NotchMascotStrings.swift
         Sources/Vorssaint/Services/Notch/NotchMascotSupport.swift
+        Sources/Vorssaint/Core/NotchCustomShortcutStrings.swift
+        Sources/Vorssaint/Services/Notch/NotchCustomShortcutSupport.swift
+        Sources/Vorssaint/Services/Notch/NotchControlItemStrings.swift
+        Sources/Vorssaint/Services/Notch/NotchPluginRegistry.swift
+        Sources/Vorssaint/Services/Notch/NotchIdleStatusService.swift
+        Sources/Vorssaint/UI/Notch/NotchSurfaceTapGesture.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarDropletMotion.swift
         Sources/Vorssaint/Services/Notch/NotchFileToolsSupport.swift
         Sources/Vorssaint/Services/Notch/NotchDownloadSupport.swift
@@ -351,6 +360,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Notch/NotchNotificationReaderCore.swift
         Sources/Vorssaint/Services/Notch/NotchCalendarSupport.swift
         Sources/Vorssaint/Services/Notch/NotchKeepAwakeSupport.swift
+        Sources/Vorssaint/Services/Notch/NotchRecordingSupport.swift
         Sources/Vorssaint/Services/Notch/NotchSupport.swift
         Sources/Vorssaint/Services/Notch/NotchMenuBarSpace.swift
         Sources/Vorssaint/Services/Notch/NotchAudioLevelSupport.swift
@@ -369,6 +379,10 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Notch/NotchPlaybackCommand.swift
         Sources/Vorssaint/Services/Notch/NotchMusicCommandWriter.swift
         Sources/Vorssaint/Core/FeatureCatalog.swift
+        Sources/Vorssaint/Core/FeatureRecommendationSupport.swift
+        Sources/Vorssaint/Core/FeatureRecommendationStrings.swift
+        Sources/Vorssaint/Core/FeatureCatalogStrings.swift
+        Sources/Vorssaint/Core/FeatureCatalogSupport.swift
         Sources/Vorssaint/Core/FeaturePresets.swift
         Sources/Vorssaint/Core/FeatureHubStrings.swift
         Sources/Vorssaint/Core/MixerScreenSharingStrings.swift
@@ -571,6 +585,8 @@ if (( TEST )); then
         Sources/Vorssaint/Services/QuickTools/ScreenshotSharingSupport.swift
         Sources/Vorssaint/Services/QuickTools/WindowActivationPolicy.swift
         Sources/Vorssaint/Services/KeyboardDebounce/KeyboardDebounceSupport.swift
+        Sources/Vorssaint/Services/KeyboardRemapping/KeyboardRemappingSupport.swift
+        Sources/Vorssaint/Core/KeyboardRemappingStrings.swift
         Sources/Vorssaint/Services/SuperKey/SuperKeySupport.swift
         Sources/Vorssaint/Services/SuperKey/SuperKeyMappingGuard.swift
         Sources/Vorssaint/Core/SuperKeyStrings.swift
