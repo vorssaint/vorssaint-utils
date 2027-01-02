@@ -15,6 +15,7 @@ final class RecorderIndicator {
 
     private var panel: NSPanel?
     private var pill: PillView?
+    private var concealed = false
     private let regionGuide = CaptureRegionGuide()
     private let onPause: () -> Void
     private let onStop: () -> Void
@@ -45,7 +46,8 @@ final class RecorderIndicator {
               tooltip: String,
               pauseTooltip: String,
               resumeTooltip: String,
-              stopTooltip: String) {
+              stopTooltip: String,
+              concealed: Bool = false) {
         guard panel == nil else { return }
         let host = screen ?? NSScreen.main ?? NSScreen.screens.first
         guard let host else { return }
@@ -75,14 +77,32 @@ final class RecorderIndicator {
         panel.setFrameOrigin(CGPoint(x: (frame.midX - PillView.size.width / 2).rounded(),
                                      y: (frame.maxY - PillView.size.height - 10).rounded()))
         panel.alphaValue = 0
-        panel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.18
-            panel.animator().alphaValue = 1
-        }
-
         self.panel = panel
         self.pill = pill
+        // Already see-through; revealing it is the change.
+        self.concealed = true
+        panel.ignoresMouseEvents = true
+        pill.isHidden = true
+        panel.orderFrontRegardless()
+        setConcealed(concealed)
+    }
+
+    /// Steps back while the island carries the same controls. The window stays
+    /// ordered in, so the capture filter that names it keeps leaving it out
+    /// when it returns.
+    func setConcealed(_ concealed: Bool) {
+        guard let panel, self.concealed != concealed else { return }
+        self.concealed = concealed
+        panel.ignoresMouseEvents = concealed
+        // Hidden, not only see-through, so VoiceOver finds one set of buttons.
+        if !concealed { pill?.isHidden = false }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.18
+            panel.animator().alphaValue = concealed ? 0 : 1
+        }, completionHandler: { [weak self] in
+            guard let self, self.concealed else { return }
+            self.pill?.isHidden = true
+        })
     }
 
     func update(elapsed: String) {

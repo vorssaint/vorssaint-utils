@@ -69,6 +69,9 @@ final class FinderCutPaste: ObservableObject {
     private var shouldStopTapThread = false
     private var pendingTapRestart = false
     private var panel: NSPanel?
+    /// The last message given to the island: the panel is refreshed on every
+    /// app switch, and each state is announced there once.
+    private var islandMessage: String?
     private var resultDismiss: DispatchWorkItem?
     private var operationGeneration = 0
     private var moveInProgress = false
@@ -476,6 +479,8 @@ final class FinderCutPaste: ObservableObject {
         moveInProgress = false
         moveProgress = nil
         marked = urls.map { MarkedItem(url: $0, icon: NSWorkspace.shared.icon(forFile: $0.path)) }
+        // Another cut of as many items is still news.
+        islandMessage = nil
         // Also place the files on the pasteboard so a normal ⌘V elsewhere still
         // works as a copy, and so the move guard has a change count to anchor to.
         let pb = NSPasteboard.general
@@ -732,6 +737,7 @@ final class FinderCutPaste: ObservableObject {
             panel?.orderOut(nil)
             return
         }
+        if marked.isEmpty, lastResult == nil { islandMessage = nil }
         if marked.isEmpty, lastResult == nil, moveProgress == nil {
             panel?.orderOut(nil)
         } else if !isFinderFrontmost && lastResult == nil && moveProgress == nil {
@@ -750,6 +756,10 @@ final class FinderCutPaste: ObservableObject {
             panel?.orderOut(nil)
             return
         }
+        guard !announcedInIsland() else {
+            panel?.orderOut(nil)
+            return
+        }
         let panel = ensurePanel()
         let view = panel.contentViewController!.view
         view.layoutSubtreeIfNeeded()
@@ -760,6 +770,27 @@ final class FinderCutPaste: ObservableObject {
                            width: size.width, height: size.height)
         panel.setFrame(frame, display: true)
         panel.orderFrontRegardless()
+    }
+
+    /// Progress and failures stay in the panel, which has room to explain them.
+    private func announcedInIsland() -> Bool {
+        guard moveProgress == nil, NotchSupport.routes(.cutPaste) else { return false }
+        let strings = FeatureStrings.notchIndicators(L10n.shared.language)
+        let message: String
+        let symbol: String
+        if let result = lastResult {
+            guard result.failed == 0 else { return false }
+            message = result.moved == 1 ? L10n.shared.s.cutMovedSingular
+                : String(format: L10n.shared.s.cutMovedPluralFormat, result.moved)
+            symbol = "checkmark.circle"
+        } else {
+            message = marked.count == 1 ? strings.cutOne : String(format: strings.cutManyFormat, marked.count)
+            symbol = "scissors"
+        }
+        if message == islandMessage { return true }
+        guard NotchService.shared.showPrompt(.cutPaste, symbol: symbol, message: message) else { return false }
+        islandMessage = message
+        return true
     }
 
     private func ensurePanel() -> NSPanel {

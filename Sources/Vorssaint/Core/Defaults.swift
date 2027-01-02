@@ -7,6 +7,14 @@ import Foundation
 
 /// Every UserDefaults key used by the app, in one place.
 enum DefaultsKey {
+    static let settingsSidebarFavorites = "settingsSidebarFavorites"
+    static let settingsSidebarOrder = "settingsSidebarOrder"
+    static let settingsSidebarSort = "settingsSidebarSort"
+    static let settingsSidebarUsage = "settingsSidebarUsage"
+    static let featureHubLayout = "featureHubLayout"
+    static let featureHubCategoryFilter = "featureHubCategoryFilter"
+    static let featureHubStatusFilter = "featureHubStatusFilter"
+    static let featureHubSortOrder = "featureHubSortOrder"
     static let language = "appLanguage"                   // AppLanguage.rawValue
     static let appearance = "appAppearance"               // AppAppearance.rawValue
     static let liquidGlassEnabled = "liquidGlassEnabled"  // Liquid Glass in windows and panels on macOS 26+
@@ -346,6 +354,8 @@ enum DefaultsKey {
     static let keyboardDebounceEnabled = "keyboardDebounceEnabled"
     static let keyboardDebounceWindowMs = "keyboardDebounceWindowMs"
     static let keyboardDebounceKeyWindows = "keyboardDebounceKeyWindows" // comma-separated keyCode:ms
+    static let keyboardRemappingEnabled = "keyboardRemappingEnabled"
+    static let keyboardRemappingRules = "keyboardRemappingRules" // JSON-encoded KeyboardRemappingRule array
     static let panelUtilityCleaning = "panelUtilityCleaning"
     static let cleaningModeKeepScreenVisible = "cleaningModeKeepScreenVisible"
     static let panelUtilityURLCleaner = "panelUtilityURLCleaner"
@@ -892,6 +902,8 @@ enum DefaultsKey {
     static let notchInitialExtensionsInstalled = "notchInitialExtensionsInstalled" // local first-install marker; never backed up
     static let notchAgentsOptInMigrated = "notchAgentsOptInMigrated" // local migration marker; never backed up
     static let notchIdleContent = "notchIdleContent"
+    static let notchIdleContentOrder = "notchIdleContentOrder"
+    static let notchAlwaysReopenLastPage = "notchAlwaysReopenLastPage"
     static let notchHiddenControls = "notchHiddenControls"
     // Travels with the controls so old backups migrate and later choices survive.
     static let notchScratchpadControlHidden = "notchScratchpadControlHidden"
@@ -902,6 +914,7 @@ enum DefaultsKey {
     static let notchHideMenuBarGap = "notchHideMenuBarGap"
     static let notchCustomWidth = "notchCustomWidth"
     static let notchCustomHeight = "notchCustomHeight"
+    static let notchPageHeights = "notchPageHeights"
     // Fits the island to one Mac's camera housing; never backed up.
     static let notchCameraFitWidth = "notchCameraFitWidth"
     static let notchCameraFitHeight = "notchCameraFitHeight"
@@ -917,6 +930,11 @@ enum DefaultsKey {
     static let notchQuickPanel = "notchQuickPanel"
     static let notchAppPanel = "notchAppPanel"
     static let notchHidesMenuBarIcon = "notchHidesMenuBarIcon" // the island takes the glyph's place while it is on
+    static let notchRecordingActivity = "notchRecordingActivity" // a running recording, with Pause and Stop, in the closed island
+    static let notchToolMessages = "notchToolMessages" // short tool confirmations in the island instead of the floating panel
+    static let notchQuitPrompt = "notchQuitPrompt" // hold or press-again quit prompt in the island
+    static let notchCutPaste = "notchCutPaste" // what was cut or moved, in the island
+    static let notchAppInstall = "notchAppInstall" // disk image install progress in the island
     static let notchKeepAwakeActivity = "notchKeepAwakeActivity" // a running Keep Awake session in the closed island
     static let notchScratchpad = "notchScratchpad"
     static let notchHoverExpands = "notchHoverExpands"
@@ -1005,13 +1023,17 @@ enum DefaultsKey {
     static let notchCloseOnPointerExit = "notchCloseOnPointerExit"
     static let notchReturnHome = "notchReturnHome"
     static let notchHomeModule = "notchHomeModule"
+    static let notchExpiredLastPageModule = "notchExpiredLastPageModule"
     static let notchOpensActivity = "notchOpensActivity"
+    static let notchRememberLastPageFor = "notchRememberLastPageFor"
+    static let notchLastPageClosedAt = "notchLastPageClosedAt"
     static let notchHiddenModules = "notchHiddenModules"
     static let notchModuleOrder = "notchModuleOrder"
     static let notchQuickAccessLayout = "notchQuickAccessLayout"
     static let notchQuickAccessSide = "notchQuickAccessSide"
     static let notchQuickAccessSecond = "notchQuickAccessSecond"
     static let notchQuickAccessThird = "notchQuickAccessThird"
+    static let notchCustomShortcuts = "notchCustomShortcuts"
     static let notchVolume = "notchVolume"
     static let notchInputSource = "notchInputSource"
     static let notchLevelBelow = "notchLevelBelow" // the open island shows volume, brightness and keyboard light readings in a row along its bottom
@@ -1038,7 +1060,8 @@ enum DefaultsKey {
     static let notchMascotSide = "notchMascotSide" // NotchMascotSide.rawValue, beside the camera
     static let notchMascotVisitFrequency = "notchMascotVisitFrequency" // NotchMascotVisitFrequency.rawValue
     static let notchMascotHidesWhenIdle = "notchMascotHidesWhenIdle" // hops into the island after a quiet while
-    static let notchCommandBar = "notchCommandBar" // the Command Bar comes out of the island
+    static let notchCommandBar = "notchCommandBar" // legacy companion-page Command Bar toggle
+    static let notchCommandBarFromIsland = "notchCommandBarFromIsland" // the Command Bar opens from the island, independently of the companion
     static let notchCommandBarStyle = "notchCommandBarStyle" // NotchCommandBarStyle.rawValue
     // Legacy inverse preference; the explicit visibility switch supersedes it.
     static let notchHideInCaptures = "notchHideInCaptures"
@@ -1168,8 +1191,47 @@ enum KeepAwakeIconTint: String, CaseIterable, Identifiable {
     }
 }
 
-enum KeepAwakeActiveIcon: String, CaseIterable, Identifiable {
+enum KeepAwakeActiveIcon: RawRepresentable, Equatable, Identifiable {
     case vorssaint, coffee, eye, moon, light
+    /// Any other system symbol, by name.
+    case symbol(String)
+
+    /// The suggested ones.
+    static let allCases: [KeepAwakeActiveIcon] = [.vorssaint, .coffee, .eye, .moon, .light]
+
+    private static let symbolPrefix = "symbol:"
+
+    /// A version without the picker reads a `symbol:` value as the default.
+    init?(rawValue: String) {
+        if rawValue.hasPrefix(Self.symbolPrefix) {
+            let name = rawValue.dropFirst(Self.symbolPrefix.count).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return nil }
+            self.init(symbolName: name)
+        } else if let icon = Self.allCases.first(where: { $0.rawValue == rawValue }) {
+            self = icon
+        } else { return nil }
+    }
+
+    /// A suggested icon stays itself when it is found through the picker.
+    init(symbolName: String) {
+        self = Self.allCases.first { $0.systemSymbolName == symbolName } ?? .symbol(symbolName)
+    }
+
+    var rawValue: String {
+        switch self {
+        case .vorssaint: return "vorssaint"
+        case .coffee: return "coffee"
+        case .eye: return "eye"
+        case .moon: return "moon"
+        case .light: return "light"
+        case .symbol(let name): return Self.symbolPrefix + name
+        }
+    }
+
+    var customSymbolName: String? {
+        if case .symbol(let name) = self { return name }
+        return nil
+    }
 
     var id: String { rawValue }
 
@@ -1186,6 +1248,7 @@ enum KeepAwakeActiveIcon: String, CaseIterable, Identifiable {
         case .eye: return "eye.fill"
         case .moon: return "moon.fill"
         case .light: return "lightbulb.fill"
+        case .symbol(let name): return name
         }
     }
 
@@ -1196,7 +1259,7 @@ enum KeepAwakeActiveIcon: String, CaseIterable, Identifiable {
         switch self {
         case .coffee: return 1
         case .light: return 0.5
-        case .vorssaint, .eye, .moon: return 0
+        case .vorssaint, .eye, .moon, .symbol: return 0
         }
     }
 
@@ -1207,6 +1270,7 @@ enum KeepAwakeActiveIcon: String, CaseIterable, Identifiable {
         case .eye: return strings.keepAwakeActiveIconEye
         case .moon: return strings.keepAwakeActiveIconMoon
         case .light: return strings.keepAwakeActiveIconLight
+        case .symbol(let name): return name
         }
     }
 }
@@ -1532,6 +1596,8 @@ enum Defaults {
         DefaultsKey.notchMusicShowVolume: false,
         DefaultsKey.notchPreferredPlayer: "",
         DefaultsKey.notchIdleContent: NotchIdleContent.music.rawValue,
+        DefaultsKey.notchIdleContentOrder: "",
+        DefaultsKey.notchAlwaysReopenLastPage: false,
         DefaultsKey.notchHiddenControls: NotchControlItem.defaultHidden,
         DefaultsKey.notchScratchpadControlHidden: false,
         DefaultsKey.notchKeyboardLightControlHidden: false,
@@ -1541,6 +1607,7 @@ enum Defaults {
         DefaultsKey.notchHideMenuBarGap: false,
         DefaultsKey.notchCustomWidth: NotchSize.defaultWidth,
         DefaultsKey.notchCustomHeight: NotchSize.defaultHeight,
+        DefaultsKey.notchPageHeights: [String: Double](),
         DefaultsKey.notchCameraFitWidth: 0.0,
         DefaultsKey.notchCameraFitHeight: 0.0,
         DefaultsKey.notchHapticFeedback: true,
@@ -1554,6 +1621,11 @@ enum Defaults {
         DefaultsKey.notchQuickPanel: true,
         DefaultsKey.notchAppPanel: false,
         DefaultsKey.notchHidesMenuBarIcon: false,
+        DefaultsKey.notchRecordingActivity: true,
+        DefaultsKey.notchToolMessages: true,
+        DefaultsKey.notchQuitPrompt: false,
+        DefaultsKey.notchCutPaste: false,
+        DefaultsKey.notchAppInstall: false,
         DefaultsKey.notchKeepAwakeActivity: false,
         DefaultsKey.notchScratchpad: true,
         DefaultsKey.notchHoverExpands: true,
@@ -1634,10 +1706,13 @@ enum Defaults {
         DefaultsKey.notchCloseOnPointerExit: false,
         DefaultsKey.notchReturnHome: false,
         DefaultsKey.notchHomeModule: NotchModule.controls.rawValue,
+        DefaultsKey.notchExpiredLastPageModule: NotchModule.controls.rawValue,
         DefaultsKey.notchOpensActivity: true,
+        DefaultsKey.notchRememberLastPageFor: NotchSupport.defaultLastPageWindow,
         DefaultsKey.notchHiddenModules: "",
         DefaultsKey.notchModuleOrder: "",
         DefaultsKey.notchQuickAccessLayout: Data(),
+        DefaultsKey.notchCustomShortcuts: Data(),
         DefaultsKey.notchVolume: true,
         DefaultsKey.notchInputSource: true,
         DefaultsKey.notchLevelBelow: false,
@@ -1663,7 +1738,8 @@ enum Defaults {
         DefaultsKey.notchMascotVisitFrequency: NotchMascotVisitFrequency.normal.rawValue,
         DefaultsKey.notchMascotHidesWhenIdle: true,
         DefaultsKey.notchCommandBar: true,
-        DefaultsKey.notchCommandBarStyle: NotchCommandBarStyle.droplet.rawValue,
+        DefaultsKey.notchCommandBarFromIsland: true,
+        DefaultsKey.notchCommandBarStyle: NotchCommandBarStyle.island.rawValue,
         DefaultsKey.notchHideInCaptures: false,
         DefaultsKey.panelControlNotch: true,
         DefaultsKey.radialMenuEnabled: false,
@@ -1676,6 +1752,8 @@ enum Defaults {
         DefaultsKey.keyboardDebounceEnabled: false,
         DefaultsKey.keyboardDebounceWindowMs: defaultKeyboardDebounceWindowMs,
         DefaultsKey.keyboardDebounceKeyWindows: "",
+        DefaultsKey.keyboardRemappingEnabled: false,
+        DefaultsKey.keyboardRemappingRules: "[]",
         DefaultsKey.panelUtilityCleaning: true,
         DefaultsKey.cleaningModeKeepScreenVisible: false,
         DefaultsKey.panelUtilityURLCleaner: true,
@@ -2641,15 +2719,6 @@ enum Defaults {
     /// bar drawing, since a backup can carry a name from a newer macOS.
     static func sanitizedMenuBarIconSymbol(_ rawValue: String?) -> String {
         rawValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    }
-
-    /// What the menu bar icon field saves as it is typed: a name this Mac has
-    /// a symbol for, nothing for the Vorssaint icon, and otherwise the name
-    /// the field opened with, so a typo never leaves a valid half behind.
-    static func menuBarIconSymbolToSave(typed: String?, opening: String,
-                                        exists: (String) -> Bool) -> String {
-        let name = sanitizedMenuBarIconSymbol(typed)
-        return name.isEmpty || exists(name) ? name : opening
     }
 
     /// The symbols the menu bar icon gallery offers after the Vorssaint icon:

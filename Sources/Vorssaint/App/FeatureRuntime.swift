@@ -221,6 +221,24 @@ final class FeatureRuntime: ObservableObject {
         setAvailable(AppFeature.allCases, available, enablingFirstInstalls: false)
     }
 
+    func setPrimaryEnabled(_ feature: AppFeature, _ enabled: Bool) {
+        guard feature.isAvailable else { return }
+        let keys = feature.primaryEnabledKeys
+        guard !keys.isEmpty else { return }
+        let defaults = UserDefaults.standard
+        if enabled {
+            let activationKeys = feature == .audioPriority ? keys : Array(keys.prefix(1))
+            guard !activationKeys.allSatisfy({ defaults.bool(forKey: $0) }) else { return }
+            activationKeys.forEach { defaults.set(true, forKey: $0) }
+            if feature.requestsAccessibilityOnHeroActivation, !Permissions.shared.accessibility {
+                Permissions.shared.requestAccessibility()
+            }
+        } else {
+            keys.forEach { defaults.set(false, forKey: $0) }
+        }
+        sync([feature])
+    }
+
     private func savedPreferences() -> [String: Any] {
         guard let domain = Bundle.main.bundleIdentifier else { return [:] }
         return UserDefaults.standard.persistentDomain(forName: domain) ?? [:]
@@ -283,7 +301,15 @@ final class FeatureRuntime: ObservableObject {
         .middleClick: { MiddleClickService.shared.syncWithPreferences() },
         .mouseClickDebounce: { MouseClickDebounceService.shared.syncWithPreferences() },
         .keyboardDebounce: { KeyboardDebounceService.shared.syncWithPreferences() },
-        .quitWindowProtection: { QuitProtectionService.shared.syncWithPreferences() },
+        .keyRemapping: { KeyboardRemappingService.shared.syncWithPreferences() },
+        .quitWindowProtection: {
+            let protection = QuitProtectionService.shared
+            protection.showInIsland = {
+                NotchService.shared.showQuitPrompt($0, hint: $1, holdDeadline: $2)
+            }
+            protection.retractFromIsland = { NotchService.shared.retractPrompt(.quitPrompt) }
+            protection.syncWithPreferences()
+        },
         .superKey: { SuperKeyService.shared.syncWithPreferences() },
         .textSnippets: {
             TextSnippetService.shared.syncWithPreferences()

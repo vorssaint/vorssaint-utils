@@ -27,6 +27,11 @@ struct KeepAwakeIconPicker: View {
                 ForEach(KeepAwakeActiveIcon.allCases) { icon in
                     iconButton(icon)
                 }
+                SymbolMoreTile(symbol: selectedIcon.customSymbolName ?? "",
+                               suggested: KeepAwakeActiveIcon.allCases.compactMap(\.systemSymbolName),
+                               width: nil, height: compact ? 29 : 35) {
+                    iconValue = KeepAwakeActiveIcon(symbolName: $0).rawValue
+                }
             }
 
             choiceHeader(l10n.s.keepAwakeIconTintLabel,
@@ -62,9 +67,9 @@ struct KeepAwakeIconPicker: View {
 
     private func iconButton(_ icon: KeepAwakeActiveIcon) -> some View {
         let selected = icon == selectedIcon
-        return Button {
+        return SymbolTile(selected: selected, width: nil, height: compact ? 29 : 35) {
             iconValue = icon.rawValue
-        } label: {
+        } content: {
             Group {
                 if let image = BlackHoleGlyph.activeImage(style: icon, tint: selectedTint) {
                     Image(nsImage: image)
@@ -78,22 +83,7 @@ struct KeepAwakeIconPicker: View {
                 }
             }
             .frame(maxWidth: 21, maxHeight: compact ? 14 : 16)
-            .frame(maxWidth: .infinity)
-            .frame(height: compact ? 29 : 35)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(selected ? Color.accentColor.opacity(0.14)
-                                   : Color.secondary.opacity(0.06))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(selected ? Color.accentColor.opacity(0.75)
-                                           : Color.secondary.opacity(0.13),
-                                  lineWidth: selected ? 1.2 : 1)
-            )
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
         .help(title(icon))
         .accessibilityLabel(title(icon))
     }
@@ -101,6 +91,7 @@ struct KeepAwakeIconPicker: View {
     /// The Vorssaint choice draws whatever the menu bar shows, which can be a
     /// symbol chosen in the menu bar settings.
     private func title(_ icon: KeepAwakeActiveIcon) -> String {
+        if icon.customSymbolName != nil { return SymbolPickerStrings.localized(l10n.language).icon }
         guard icon == .vorssaint,
               BlackHoleGlyph.customMark(named: Defaults.sanitizedMenuBarIconSymbol(menuBarSymbol)) != nil
         else { return icon.title(l10n.s) }
