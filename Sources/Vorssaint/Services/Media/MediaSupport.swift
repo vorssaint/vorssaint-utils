@@ -11,6 +11,29 @@ enum MediaTool: String, CaseIterable, Identifiable {
     case videoCompressor, gifMaker, imageCompressor, textExtractor
 
     var id: String { rawValue }
+
+    var inputTypes: [UTType] {
+        switch self {
+        case .videoCompressor, .gifMaker:
+            return [.movie, .video, .mpeg4Movie, .quickTimeMovie]
+        case .imageCompressor, .textExtractor:
+            return [.image]
+        }
+    }
+
+    func acceptsInputs(_ urls: [URL]) -> Bool {
+        guard !urls.isEmpty, self == .imageCompressor || urls.count == 1 else { return false }
+        return urls.allSatisfy { url in
+            guard url.isFileURL else { return false }
+            // Follow the selected link for its current type, keeping the user's
+            // original URL for display and output naming.
+            var current = url.resolvingSymlinksInPath()
+            current.removeAllCachedResourceValues()
+            guard let values = try? current.resourceValues(forKeys: [.contentTypeKey, .isRegularFileKey]),
+                  values.isRegularFile == true else { return false }
+            return MediaSupport.inputMatchesTool(contentType: values.contentType, inputTypes: inputTypes)
+        }
+    }
 }
 
 /// A cancelled duration lookup remains resumable, while a successful lookup
@@ -928,6 +951,7 @@ enum MediaSupport {
         case "tr": return ["tr-TR", "en-US"]
         case "ru": return ["ru-RU", "en-US"]
         case "es": return ["es-ES", "en-US"]
+        case "nl": return ["nl-NL", "en-US"]
         case "de": return ["de-DE", "en-US"]
         case "fr": return ["fr-FR", "en-US"]
         case "it": return ["it-IT", "en-US"]

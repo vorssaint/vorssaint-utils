@@ -37,6 +37,7 @@ enum MediaWorkspaceLayoutTests {
         var pendingDrop: UUID?
         var inputs: [URL] = []
         var rejections = 0
+        func reset(for workspace: DropFixture) {}
         func rejectUnsupportedInput() { rejections += 1 }
     }
 
@@ -351,6 +352,41 @@ enum MediaWorkspaceLayoutTests {
             suite.expect(settle { selection.pendingDrop == nil } && selection.inputs == [second, image]
                             && selection.rejections == 1,
                          "a conversion started during provider loading keeps its inputs and running state")
+            selection.running = false
+            receiver.changeTool(to: .textExtractor)
+            suite.expect(selection.inputs.isEmpty, "Text clears an Image batch instead of silently processing its first file")
+            let jpg = directory.appendingPathComponent("photo.jpg")
+            try Data([0]).write(to: jpg)
+            for (start, end, url, keep) in [
+                (MediaTool.imageCompressor, MediaTool.videoCompressor, jpg, false),
+                (.imageCompressor, .gifMaker, jpg, false),
+                (.videoCompressor, .imageCompressor, video, false),
+                (.gifMaker, .textExtractor, video, false),
+                (.videoCompressor, .gifMaker, video, true),
+                (.gifMaker, .videoCompressor, video, true),
+                (.imageCompressor, .textExtractor, jpg, true),
+                (.textExtractor, .imageCompressor, jpg, true),
+            ] {
+                receiver.changeTool(to: start)
+                receiver.setInputs([url])
+                suite.expect(selection.inputs == [url], "the starting tool accepts the selection")
+                receiver.changeTool(to: end)
+                suite.expect(selection.inputs == (keep ? [url] : []),
+                             "\(start) to \(end) retains only a compatible selection")
+            }
+            receiver.changeTool(to: .videoCompressor)
+            receiver.setInputs([video])
+            receiver.setInputs([jpg])
+            suite.expect(selection.inputs == [video] && selection.rejections == 2,
+                         "an incompatible picker result leaves the current movie selected")
+            selection.running = true
+            receiver.setInputs([jpg])
+            suite.expect(selection.inputs == [video] && selection.rejections == 2,
+                         "rejecting a picker result preserves a running job's status")
+            suite.expect(MediaTool.imageCompressor.acceptsInputs([jpg]), "the image exists before running")
+            try FileManager.default.removeItem(at: jpg)
+            suite.expect(!MediaTool.imageCompressor.acceptsInputs([jpg]),
+                         "rechecking at Start rejects a removed image even if its URL cached the file type")
             notch.directMediaDropWorkspace = nil
             notch.beginFileDrop(board)
             suite.expect(notch.choosingFileDropDestination && notch.opened == [.files],

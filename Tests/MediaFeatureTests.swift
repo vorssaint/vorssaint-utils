@@ -258,7 +258,7 @@ enum MediaFeatureTests {
                "A size targeted GIF starts from the source width, capped at the tool maximum")
 
         let sizeTargetStrings: [(String, Strings)] = [
-            ("en-US", .enUS), ("pt-BR", .ptBR), ("tr", .tr), ("ru", .ru), ("es", .es),
+            ("en-US", .enUS), ("nl", .nl), ("pt-BR", .ptBR), ("tr", .tr), ("ru", .ru), ("es", .es),
             ("de", .de), ("fr", .fr), ("it", .it), ("ja", .ja), ("ko", .ko),
             ("zh-Hans", .zhHans), ("zh-HK", .zhHK), ("zh-TW", .zhTW),
         ]
@@ -340,6 +340,31 @@ enum MediaFeatureTests {
         suite.expect(MediaSupport.fileURLsReferToSameItem(originalURL, hardLinkURL)
                && MediaSupport.fileURLsReferToSameItem(originalURL, symbolicLinkURL),
                "Media outputs reject hard links and symbolic links to the input")
+        suite.expect(MediaTool.imageCompressor.acceptsInputs([originalURL, symbolicLinkURL])
+               && MediaTool.textExtractor.acceptsInputs([symbolicLinkURL]),
+               "Image tools accept a regular image through a symbolic link")
+        let videoTarget = uniqueDir.appendingPathComponent("Movie.mp4")
+        let changingLink = uniqueDir.appendingPathComponent("Selected.jpg")
+        do {
+            try Data([0]).write(to: videoTarget)
+            try FileManager.default.createSymbolicLink(at: changingLink, withDestinationURL: originalURL)
+            suite.expect(MediaTool.textExtractor.acceptsInputs([changingLink]),
+                   "The initial selection reads the image behind the link")
+            try FileManager.default.removeItem(at: changingLink)
+            try FileManager.default.createSymbolicLink(at: changingLink, withDestinationURL: videoTarget)
+            suite.expect(MediaTool.videoCompressor.acceptsInputs([changingLink])
+                   && MediaTool.gifMaker.acceptsInputs([changingLink])
+                   && !MediaTool.imageCompressor.acceptsInputs([originalURL, changingLink]),
+                   "A retargeted link follows the movie's type and rejects the whole mixed image batch")
+            try FileManager.default.removeItem(at: videoTarget)
+            suite.expect(!MediaTool.videoCompressor.acceptsInputs([changingLink]),
+                   "A selected link stops qualifying when its target disappears")
+            try FileManager.default.createDirectory(at: videoTarget, withIntermediateDirectories: false)
+            suite.expect(!MediaTool.videoCompressor.acceptsInputs([changingLink]),
+                   "A directory with a movie extension cannot qualify through a link")
+        } catch {
+            suite.expect(false, "Media input link fixture failed: \(error)")
+        }
         let abandonedStage = try! MediaSupport.temporaryOutputURL(for: destinationURL)
         try? Data("partial".utf8).write(to: abandonedStage)
         MediaSupport.discardStagedOutput(abandonedStage)
@@ -488,6 +513,8 @@ enum MediaFeatureTests {
                "Media output visibility respects dot-prefixed manual filenames")
         suite.expect(MediaSupport.recognitionLanguages(for: "pt-BR") == ["pt-BR", "en-US"],
                "Media OCR language defaults include the app language and English")
+        suite.expect(MediaSupport.recognitionLanguages(for: "nl") == ["nl-NL", "en-US"],
+               "Media OCR language defaults include Dutch and English")
         suite.expect(MediaSupport.recognitionLanguages(for: "tr") == ["tr-TR", "en-US"],
                "Media OCR language defaults include Turkish and English")
         suite.expect(MediaSupport.recognitionLanguages(for: "ko") == ["ko-KR", "en-US"],

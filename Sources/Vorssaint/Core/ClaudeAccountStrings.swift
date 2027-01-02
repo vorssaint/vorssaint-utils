@@ -24,6 +24,13 @@ extension FeatureStrings {
             unknownAccount: "No account identified in this profile.",
             noLimits: "Claude Code has not returned limits for this account yet.",
             signInHelp: "How to sign in to another Claude account")
+        case .nl: return ClaudeAccountStrings(
+            title: "Claude-account", defaultAccount: "Standaardaccount", chooseFolder: "Kies accountmap…",
+            explanation: "Kies een profiel dat al is ingelogd bij Claude Code. Het gebruik komt uit de sessies van dat profiel en Claude Code controleert de limieten van het account. Deze keuze wijzigt het account in je andere apps niet.",
+            invalidFolder: "Kies een bestaande Claude Code-profielmap die van jou is en een eigen .claude.json-bestand bevat. Anderen mogen niet in de map kunnen schrijven en het bestand mag geen koppeling zijn.",
+            unknownAccount: "Geen account herkend in dit profiel.",
+            noLimits: "Claude Code heeft nog geen limieten voor dit account teruggegeven.",
+            signInHelp: "Inloggen met een ander Claude-account")
         case .ptBR: return ClaudeAccountStrings(
             title: "Conta do Claude", defaultAccount: "Conta padrão", chooseFolder: "Escolher pasta da conta…",
             explanation: "Escolha um perfil já conectado ao Claude Code. O uso vem das sessões desse perfil, e o Claude Code consulta os limites da conta. Essa escolha não altera a conta nos outros aplicativos.",
@@ -49,12 +56,24 @@ extension FeatureStrings {
             invalidFolder: "Elija una carpeta de perfil de Claude Code que le pertenezca y contenga su propio archivo .claude.json. Otros usuarios no deben poder escribir en la carpeta y el archivo no debe ser un enlace.",
             unknownAccount: "No se ha identificado ninguna cuenta en este perfil.", noLimits: "Claude Code aún no ha devuelto los límites de esta cuenta.",
             signInHelp: "Cómo iniciar sesión en otra cuenta de Claude")
+        case .ca: return ClaudeAccountStrings(
+            title: "Compte del Claude", defaultAccount: "Compte per omissió", chooseFolder: "Tria la carpeta del compte…",
+            explanation: "Tria un perfil que ja tingui la sessió iniciada al Claude Code. L’ús prové de les sessions d’aquest perfil i el Claude Code comprova els límits del seu compte. Canviar aquesta selecció no canvia el compte de les altres apps.",
+            invalidFolder: "Tria una carpeta de perfil del Claude Code que ja existeixi, que sigui teva i que contingui el seu propi arxiu .claude.json. Ningú més no hi ha de poder escriure i l’arxiu no ha de ser un enllaç.",
+            unknownAccount: "No s’ha identificat cap compte en aquest perfil.", noLimits: "El Claude Code encara no ha retornat els límits d’aquest compte.",
+            signInHelp: "Com iniciar la sessió en un altre compte del Claude")
         case .sk: return ClaudeAccountStrings(
             title: "Účet Claude", defaultAccount: "Predvolený účet", chooseFolder: "Vybrať priečinok účtu…",
             explanation: "Vyberte profil, ktorý je už prihlásený do Claude Code. Používanie pochádza z relácií tohto profilu a Claude Code kontroluje limity jeho účtu. Tento výber nezmení účet v ostatných aplikáciách.",
             invalidFolder: "Vyberte existujúci priečinok profilu Claude Code, ktorý vám patrí a obsahuje vlastný súbor .claude.json. Ostatní do priečinka nesmú zapisovať a súbor nesmie byť odkazom.",
             unknownAccount: "V tomto profile nebol rozpoznaný žiadny účet.", noLimits: "Claude Code zatiaľ nevrátil limity tohto účtu.",
             signInHelp: "Ako sa prihlásiť do iného účtu Claude")
+        case .cs: return ClaudeAccountStrings(
+            title: "Účet Claude", defaultAccount: "Výchozí účet", chooseFolder: "Vybrat složku účtu…",
+            explanation: "Vyberte profil, který je už přihlášený do Claude Code. Využití pochází z relací tohoto profilu a Claude Code kontroluje limity jeho účtu. Tento výběr nezmění účet v ostatních aplikacích.",
+            invalidFolder: "Vyberte existující složku profilu Claude Code, která vám patří a obsahuje vlastní soubor .claude.json. Ostatní do složky nesmí zapisovat a soubor nesmí být odkazem.",
+            unknownAccount: "V tomto profilu nebyl rozpoznán žádný účet.", noLimits: "Claude Code zatím nevrátil limity tohoto účtu.",
+            signInHelp: "Jak se přihlásit k jinému účtu Claude")
         case .de: return ClaudeAccountStrings(
             title: "Claude-Konto", defaultAccount: "Standardkonto", chooseFolder: "Kontoordner auswählen…",
             explanation: "Wählen Sie ein bereits bei Claude Code angemeldetes Profil. Die Nutzung stammt aus den Sitzungen dieses Profils; Claude Code prüft die Kontolimits. Diese Auswahl ändert das Konto in anderen Apps nicht.",

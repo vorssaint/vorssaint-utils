@@ -24,13 +24,13 @@ enum AgentClaudeServerTests {
         var claudeAccountUnreachable = 0
         var home = FileManager.default.temporaryDirectory
         var enabled: Set<AgentProvider> = [.claude]
-        var claudeOrganization: String? = "account"
-        var claudeIdentity: ClaudeAccountProfile.Identity?
-        var claudePlan: AgentPlan?
-        var claudeProfileModified: Date?
+        var claudeProfileReading = ClaudeAccountProfile.Reading()
+        var claudeOrganization: String? { claudeIdentity?.organization }
+        var claudeIdentity: ClaudeAccountProfile.Identity? { claudeProfileReading.identity }
+        var claudePlan: AgentPlan? { claudeProfileReading.plan }
         var readerClaudeProfile = ClaudeAccountProfile()
-        var claudeAppModified: Date?
-        var claudeAppSamples: [AgentClaudeAppUsage.Sample] = []
+        var claudeAppHistory: AgentClaudeAppUsage.History?
+        var claudeAppSamples: [AgentClaudeAppUsage.Sample] { claudeAppHistory?.samples ?? [] }
         var claudeAccountLimits: AgentLimits?
         let store = AgentUsageStore()
         var previousLimits: [AgentProvider: AgentLimits] = [:]
@@ -174,6 +174,7 @@ enum AgentClaudeServerTests {
                 "org": "account", "u": ["fh": 34, "sd": 8]]]]).write(to: desktop)
             let host = Host()
             host.home = folder
+            host.claudeProfileReading.identity = .init(account: nil, email: nil, organization: "account")
             host.claudeAccountLimits = limits
             host.readClaudeApp(now: now)
             suite.expect(host.store.limits[.claude] == limits,
@@ -185,7 +186,7 @@ enum AgentClaudeServerTests {
             // must not trade places with the exact one, or the warning repeats.
             try JSONSerialization.data(withJSONObject: ["version": 2, "samples": [["t": now.addingTimeInterval(120).timeIntervalSince1970 * 1000,
                 "org": "account", "u": ["fh": 90, "sd": 8]]]]).write(to: desktop)
-            host.claudeAppModified = nil
+            host.claudeAppHistory = nil
             host.readClaudeApp(now: now.addingTimeInterval(150))
             let kept = host.store.limits[.claude]?.source == .account
             host.readClaudeApp(now: now.addingTimeInterval(AgentClaudeAppUsage.freshness + 60))
@@ -212,6 +213,7 @@ enum AgentClaudeServerTests {
         func host() -> Host {
             let host = Host()
             host.home = folder
+            host.claudeProfileReading.identity = .init(account: nil, email: nil, organization: "account")
             host.store.reportsTransitions = true
             return host
         }
@@ -226,7 +228,7 @@ enum AgentClaudeServerTests {
             if let samples {
                 try JSONSerialization.data(withJSONObject: ["version": 2, "samples": samples.map { sample, used in
                     ["t": at(sample).timeIntervalSince1970 * 1_000, "org": "account", "u": used] }]).write(to: desktop)
-                host.claudeAppModified = nil
+                host.claudeAppHistory = nil
             }
             if let reading { host.claudeAccountLimits = reading }
             host.clock = at(time)

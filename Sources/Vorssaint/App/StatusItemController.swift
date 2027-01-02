@@ -77,8 +77,8 @@ final class StatusItemController {
     }
 
     /// One reading drawn inside the combined menu bar item, as a character
-    /// range in the main button's title. A click landing in the range opens
-    /// that reading's detail instead of the last panel section.
+    /// range in the main button's title. With reading clicks on, a click
+    /// landing in the range opens that reading's detail instead of the panel.
     private struct CombinedMetricHitRun {
         let metric: MenuBarMetric
         let range: NSRange
@@ -251,9 +251,9 @@ final class StatusItemController {
 
         bindClipboardPreviewIfAvailable()
 
-        defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
-                                                                  object: nil,
-                                                                  queue: .main) { [weak self] _ in
+        // A preference written away from the main thread must not wait for
+        // it here (see `DefaultsChangeObserver`).
+        defaultsObserver = DefaultsChangeObserver.observe { [weak self] in
             // Showing a status item writes its own remembered position into
             // this same domain and announces it right there on the stack, so
             // reacting immediately would call back into the work that is
@@ -460,7 +460,11 @@ final class StatusItemController {
             onRightClick?(statusItem.button)
             return
         }
-        if !combinedMetricHitRuns.isEmpty, let event, event.type == .leftMouseUp, let button = statusItem.button {
+        // Readings take their own clicks only when asked to. Otherwise the
+        // whole combined item opens the panel, which is the only way to reach
+        // it once the glyph is hidden (issues #4777, #4825, #4838).
+        if UserDefaults.standard.bool(forKey: DefaultsKey.menuBarReadingClicks),
+           !combinedMetricHitRuns.isEmpty, let event, event.type == .leftMouseUp, let button = statusItem.button {
             let mouse = NSEvent.mouseLocation
             let screen = NSScreen.screens.first { $0.frame.contains(mouse) }
             let drawnPoint = screen.flatMap { localPoint(mouse, on: $0, in: button) }
@@ -658,8 +662,10 @@ final class StatusItemController {
                                   value: -0.4,
                                   range: NSRange(location: 0, length: full.length))
             }
-            if !full.isEqual(to: button.attributedTitle) {
+            if button.font?.isEqual(font) != true {
                 button.font = font
+            }
+            if !MenuBarSpacingSupport.metricTitleMatches(full, current: button.attributedTitle) {
                 button.attributedTitle = full
             }
             if button.imagePosition != .imageLeading {
@@ -678,7 +684,7 @@ final class StatusItemController {
 
         var toolTip: String
         if manager.isActive {
-            if manager.sessionTrigger == .automation {
+            if manager.sessionTrigger == .automation || manager.waitingForPower {
                 toolTip = FeatureStrings.keepAwakeAutomation(L10n.shared.language)
                     .activeStatus(for: manager.activeAutomationConditions,
                                   waitingForPower: manager.waitingForPower)
@@ -743,7 +749,7 @@ final class StatusItemController {
             if button.font?.isEqual(font) != true {
                 button.font = font
             }
-            if !full.isEqual(to: button.attributedTitle) {
+            if !MenuBarSpacingSupport.metricTitleMatches(full, current: button.attributedTitle) {
                 button.attributedTitle = full
             }
             if button.image !== Self.emptyStatusImage {

@@ -21,9 +21,17 @@ enum ScreenshotClipboardTests {
     final class Pasteboard {
         let contents = AppKit.NSPasteboard(name: .init("Vorssaint.ScreenshotClipboardTests.\(UUID().uuidString)"))
         var acceptsWrites = true
+        var beforeCount: (() -> Void)?
+        var changeCount: Int {
+            precondition(!Thread.isMainThread)
+            beforeCount?()
+            return contents.changeCount
+        }
+        var wroteOnMain = false
         func clearContents() { contents.clearContents() }
         func writeObjects(_ objects: [NSPasteboardWriting]) -> Bool {
-            acceptsWrites && contents.writeObjects(objects)
+            wroteOnMain = Thread.isMainThread
+            return acceptsWrites && contents.writeObjects(objects)
         }
         func declareVorssaintSource() { contents.declareVorssaintSource() }
     }
@@ -122,6 +130,21 @@ enum ScreenshotClipboardTests {
                                  "a missing or replaced saved file falls back to the captured image")
                 }
 
+                // Caches can be a link to a folder on another drive.
+                let linked = folder.appendingPathComponent("Linked-\(Int(scale))")
+                try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: folder)
+                let before = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+                for unusable in [nil, linked] {
+                    copyDirectory = unusable
+                    suite.expect(Editor.copyImage(export, fileNamePrefix: "Copy"),
+                                 "a screenshot is still copied when its cache folder cannot be used")
+                    checkImageOnly(suite)
+                    checkImage(suite, type: .png, scale: scale)
+                }
+                suite.expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == before,
+                             "nothing is written through a linked cache folder")
+                copyDirectory = folder
+
                 let fileEditor = Editor()
                 fileEditor.model.output = export
                 fileEditor.copyToClipboard()
@@ -177,6 +200,7 @@ enum ScreenshotClipboardTests {
         suite.expect(!Editor.copyClipboardPayload(.init(png: nil, tiff: nil))
             && pasteboard.contents.string(forType: .string) == "keep this copy",
                      "an empty image payload fails without destroying the current clipboard")
+        recentCaptures(suite)
     }
 
     private static func editedImage(scale: CGFloat) -> ScreenshotRenderer.Export? {

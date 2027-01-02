@@ -9,6 +9,10 @@ import CoreGraphics
 /// on the current desktop, so Space queries never report them. Apps like VLC
 /// fill the display with a normal-level window and hide the menu bar themselves.
 enum NotchAppFullscreen {
+    /// macOS raises a display-spanning overlay at this layer for active drags;
+    /// it belongs to the drag session rather than an exclusive full-screen app.
+    static let draggingLayer = Int(CGWindowLevelForKey(.draggingWindow))
+
     struct WindowInfo: Equatable {
         let number: CGWindowID
         let ownerPID: pid_t
@@ -45,7 +49,7 @@ enum NotchAppFullscreen {
             })?.ownerPID
             for window in windows where window.alpha > 0 && window.ownerPID != ownPID
                 && covers(window.bounds, frame) {
-                if window.layer > 0 {
+                if window.layer > 0, window.layer != draggingLayer {
                     if window.ownerPID == front || window.ownerPID == frontmostPID { covered.insert(id) }
                 } else if window.layer == 0,
                           (window.ownerPID == frontmostPID && menuBarHidden)

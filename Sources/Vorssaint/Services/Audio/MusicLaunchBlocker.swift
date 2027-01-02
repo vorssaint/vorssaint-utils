@@ -7,6 +7,11 @@ import CoreServices
 /// Blocks a new system music-app process only when a trusted media-key
 /// observation explains it. Other launches are preserved, including voice,
 /// automation, login and headphone commands that deliver no observable key.
+/// A wireless headphone's command travels over Bluetooth to the system's
+/// media service, which starts the music app itself. No key event exists to
+/// observe, and nothing public tells that launch from one asked for by voice
+/// or automation. Judging by the absence of a click was tried and withdrawn,
+/// because it also ended launches the user had asked for.
 /// Nothing runs while the option, feature or required permission is off.
 final class MusicLaunchBlocker: ObservableObject {
     static let shared = MusicLaunchBlocker()

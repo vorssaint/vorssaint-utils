@@ -317,6 +317,8 @@ enum MixerTapConfigurationTests {
         HAL.reset()
         let counter = Counter()
         let watch = makeWatch(format: format, counter: counter)
+        let renderer = MixerRenderContinuityTests.Renderer()
+        watch.gainBox = renderer.box
         watch.start()
         defer { finish(watch, suite) }
         suite.expect(!watch.canRender && HAL.readCount == 0,
@@ -335,6 +337,7 @@ enum MixerTapConfigurationTests {
         ]
         for (object, selector) in listeners {
             let reads = HAL.readCount
+            let ticket = renderer.box.ticket
             HAL.announce(object, selector)
             HAL.announce(object, selector)
             suite.expect(!watch.canRender && HAL.readCount == reads && watch.queue.count == 1,
@@ -342,6 +345,10 @@ enum MixerTapConfigurationTests {
             watch.queue.run()
             suite.expect(watch.canRender && !watch.requiresRebuild && counter.value == 0,
                          "unchanged notification \(selector) resumes only after validation")
+            renderer.box.confirm(ticket)
+            suite.expect(!renderer.box.confirmed, "a callback begun before suspension cannot confirm the resumed output")
+            _ = renderer.render([0.01, 0.01], frames: 1, layout: [2])
+            suite.expect(renderer.box.confirmed, "the first valid callback after suspension confirms the output")
         }
         HAL.processDevices = []
         HAL.announce(process, kAudioProcessPropertyDevices)
@@ -634,6 +641,16 @@ enum MixerTapConfigurationTests {
                         && valid.stops == 0 && ordinary.engineRenderProgress[id] == observation
                         && ordinary.configurationRepairs.isEmpty && ordinary.scheduledDelays.isEmpty,
                      "an ordinary failed build leaves a valid running engine to the existing failure handler")
+
+        ordinary.apps = recovery.apps
+        suite.expect(ordinary.retryInvalidatedEngine(for: id, invalidBuild: true)
+                        && ordinary.scheduledDelays == [0.5] && ordinary.engines[id] === valid,
+                     "a replacement invalidated before delivery leaves the previous tap playing")
+        suite.expect(ordinary.retryInvalidatedEngine(for: id, invalidBuild: true)
+                        && ordinary.scheduledDelays == [0.5] && valid.stops == 0
+                        && ordinary.engineRenderProgress[id] == observation
+                        && !ordinary.engineRecovery.allowsBuild(id, configuration: changed),
+                     "repeated invalid deliveries cannot bypass the repair limit")
 
         let settling = Recovery()
         settling.configurationRepairs[id] = 20

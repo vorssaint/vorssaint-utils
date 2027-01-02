@@ -59,6 +59,13 @@ struct ScratchpadPad: Codable, Equatable, Identifiable {
     var name: String
     var text: String
     var modifiedAt: Date?
+
+    // The store skips equal documents. Even with the same timestamp, a
+    // different spelling of the same characters can move a task's NSRange.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.name == rhs.name && lhs.modifiedAt == rhs.modifiedAt
+            && (lhs.text as NSString).isEqual(to: rhs.text)
+    }
 }
 
 /// The whole scratchpad state travels as one small document. Stable ids keep
@@ -150,7 +157,7 @@ struct ScratchpadDocument: Codable, Equatable {
 
     mutating func updateSelectedText(_ text: String, modifiedAt: Date) {
         guard let index = pads.firstIndex(where: { $0.id == selectedID }),
-              pads[index].text != text else { return }
+              !(pads[index].text as NSString).isEqual(to: text) else { return }
         pads[index].text = text
         pads[index].modifiedAt = text.isEmpty ? nil : modifiedAt
     }

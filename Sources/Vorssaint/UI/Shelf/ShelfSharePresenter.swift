@@ -15,7 +15,7 @@ final class ShelfSharePresenter: NSObject, NSSharingServicePickerDelegate {
     /// The system's own share menu: AirDrop alongside every other place the
     /// Mac can send files to, kept current by macOS rather than by a list
     /// written here.
-    func shareMenuItem(for urls: [URL], title: String) -> NSMenuItem {
+    func shareMenuItem(for urls: [NSURL], title: String) -> NSMenuItem {
         let item = makePicker(for: urls).standardShareMenuItem
         item.title = title
         return item
@@ -45,7 +45,7 @@ final class ShelfSharePresenter: NSObject, NSSharingServicePickerDelegate {
         completion?(service != nil)
     }
 
-    private func makePicker(for urls: [URL]) -> NSSharingServicePicker {
+    private func makePicker(for urls: [Any]) -> NSSharingServicePicker {
         let picker = NSSharingServicePicker(items: urls)
         picker.delegate = self
         self.picker = picker

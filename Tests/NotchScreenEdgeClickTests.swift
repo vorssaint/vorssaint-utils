@@ -18,7 +18,10 @@ enum NotchScreenEdgeClickTests {
         typealias EventType = AppKit.NSEvent.EventType
         typealias EventTypeMask = AppKit.NSEvent.EventTypeMask
         struct CGEvent { let location: CGPoint }
+        typealias ModifierFlags = AppKit.NSEvent.ModifierFlags
         let type: EventType
+        var modifierFlags: ModifierFlags = []
+        var clickCount = 1
         let cgEvent: CGEvent?
         let window: Panel?
         init(_ type: EventType, point: CGPoint, window: Panel? = nil) {
@@ -78,9 +81,14 @@ enum NotchScreenEdgeClickTests {
         }
         var screenEdgeClickMonitors: [Any] = []
         var screenEdgePress: (area: CGRect, point: CGPoint, notice: NotchNotice?)?
+        /// Set by a contract to stand in for a status item under the press.
+        var statusItemOwnsPoint = false
+        func restingMenuItemOwnsPoint(_ point: CGPoint) -> Bool { statusItemOwnsPoint }
         var hoverWork: DispatchWorkItem?
         var hoverState = NotchHoverState()
         var compactActivity: NotchCompactActivity?
+        var menuSpaceRoom: CGFloat?
+        var statusItemOverlap = false
         var openings = 0, countdownOpenings = 0
         var opened: NotchModule?
         func openCountdownEvent() { countdownOpenings += 1; expanded = true }
@@ -101,14 +109,33 @@ enum NotchScreenEdgeClickTests {
                 for _ in 0..<100 { service.syncScreenEdgeClicks() }
                 suite.expect(NSEvent.global.count == 1 && NSEvent.local.count == 1, "refreshes keep exactly one pair of edge-click monitors")
                 let top = CGPoint(x: screen.midX, y: screen.maxY)
-                func send(_ type: NSEvent.EventType, _ point: CGPoint, window: Panel? = nil) {
+                func send(_ type: NSEvent.EventType, _ point: CGPoint, window: Panel? = nil,
+                          flags: NSEvent.ModifierFlags = [], clicks: Int = 1) {
                     let event = NSEvent(type, point: point, window: window)
+                    event.modifierFlags = flags
+                    event.clickCount = clicks
                     if localDelivery {
                         for handler in Array(NSEvent.local.values) {
                             suite.expect(handler(event) === event, "local observation preserves normal event delivery")
                         }
                     } else { for handler in Array(NSEvent.global.values) { handler(event) } }
                 }
+                service.statusItemOwnsPoint = true
+                for flags: NSEvent.ModifierFlags in [[], .capsLock, .command] {
+                    send(.leftMouseDown, top, flags: flags)
+                    send(.leftMouseUp, top, flags: flags)
+                }
+                send(.leftMouseDown, top); send(.leftMouseDragged, top); send(.leftMouseUp, top)
+                send(.leftMouseDown, top, clicks: 2); send(.leftMouseUp, top, clicks: 2)
+                suite.expect(service.openings == 0 && service.screenEdgePress == nil,
+                             "status-item clicks, Caps Lock, drags and double-clicks stay with their original control")
+                service.statusItemOwnsPoint = false
+                send(.leftMouseDown, top)
+                service.statusItemOwnsPoint = true
+                send(.leftMouseUp, top)
+                suite.expect(service.openings == 0 && service.screenEdgePress == nil,
+                             "an item arriving after the edge press prevents the island from opening on release")
+                service.statusItemOwnsPoint = false
                 send(.leftMouseUp, top)
                 send(.leftMouseDown, CGPoint(x: screen.minX, y: screen.maxY)); send(.leftMouseUp, top)
                 send(.leftMouseDown, CGPoint(x: top.x, y: top.y - 2)); send(.leftMouseUp, top)
@@ -125,12 +152,19 @@ enum NotchScreenEdgeClickTests {
                 send(.leftMouseDown, top); send(.leftMouseUp, top)
                 service.keepsWorkingSurface = false
                 suite.expect(service.openings == 0, "transparent corners and an active menu or modal preserve their own interactions")
+                for flag: NSEvent.ModifierFlags in [.shift, .control, .option, .command, .function] {
+                    send(.leftMouseDown, top, flags: flag); send(.leftMouseUp, top, flags: flag)
+                }
+                send(.leftMouseDown, top, clicks: 2); send(.leftMouseUp, top, clicks: 2)
+                suite.expect(service.openings == 0 && service.screenEdgePress == nil,
+                             "modified gestures and repeated clicks never arm the resting island")
                 let pendingHover = DispatchWorkItem {}
                 service.hoverWork = pendingHover
-                send(.leftMouseDown, top)
+                let ordinaryFlags: NSEvent.ModifierFlags = localDelivery ? .capsLock : []
+                send(.leftMouseDown, top, flags: ordinaryFlags)
                 suite.expect(service.openings == 0 && pendingHover.isCancelled && service.hoverState.suppressed,
                        "pressing the edge cancels hover and waits for release")
-                send(.leftMouseUp, CGPoint(x: top.x, y: top.y - 0.5))
+                send(.leftMouseUp, CGPoint(x: top.x, y: top.y - 0.5), flags: ordinaryFlags)
                 suite.expect(service.openings == 1 && NSEvent.global.isEmpty && NSEvent.local.isEmpty,
                        "a menu-bar click opens exactly once on either display, then removes both monitors")
                 service.removeScreenEdgeClickMonitors()

@@ -90,10 +90,7 @@ final class PreciseVolumeRollerService: ObservableObject {
 
     private func removeTap() {
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
-        if let source {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-        }
-        if let tap { CFMachPortInvalidate(tap) }
+        MainHandledTap.retire(tap, source: source)
         tap = nil
         source = nil
         gate.reset()
@@ -119,14 +116,14 @@ final class PreciseVolumeRollerService: ObservableObject {
         guard tap == nil else { return }
 
         let systemDefined = CGEventType(rawValue: CleaningSystemKeyEvent.systemDefinedEventTypeRawValue)!
-        let callback: CGEventTapCallBack = { _, type, event, userInfo in
+        let callback: MainHandledTap.Callback = { _, type, event, userInfo in
             guard let userInfo else { return Unmanaged.passUnretained(event) }
             let service = Unmanaged<PreciseVolumeRollerService>
                 .fromOpaque(userInfo)
                 .takeUnretainedValue()
             return service.handle(type: type, event: event)
         }
-        guard let created = CGEvent.tapCreate(
+        guard let created = MainHandledTap.create(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
@@ -141,7 +138,7 @@ final class PreciseVolumeRollerService: ObservableObject {
         tap = created
         source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, created, 0)
         if let source {
-            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+            MainHandledTap.serve(source)
         }
         CGEvent.tapEnable(tap: created, enable: true)
         tapFailed = false

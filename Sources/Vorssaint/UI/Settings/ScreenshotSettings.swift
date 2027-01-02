@@ -53,6 +53,7 @@ struct ScreenshotCaptureSettings: View {
     @AppStorage(DefaultsKey.screenshotUploadDuration) private var uploadDuration = ScreenshotShareDuration.oneHour.rawValue
     @State private var showingSharedLinks = false
     @State private var showingSharePrivacy = false
+    @State private var showsMoreOptions = false
 
     private var strings: ScreenshotFeatureStrings {
         FeatureStrings.screenshot(l10n.language)
@@ -156,32 +157,37 @@ struct ScreenshotCaptureSettings: View {
                 Text(strings.highlightWindowsCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                DisclosureGroup {
-                    Toggle(strings.loupeStartsOnToggle, isOn: $loupeStartsOn)
-                    Toggle(strings.loupeRememberZoomToggle, isOn: $rememberLoupeZoom)
-                    if !rememberLoupeZoom {
-                        Picker(strings.loupeDefaultZoomLabel, selection: $loupeDefaultZoom) {
-                            ForEach(ScreenshotSupport.captureLoupeDefaultZooms, id: \.self) { zoom in
-                                Text(zoom.formatted(
-                                    .number.precision(.fractionLength(0...1))) + "×")
-                                    .tag(zoom)
+                DisclosureHeaderRow(isExpanded: $showsMoreOptions) {
+                    Text(FeatureStrings.recorder(l10n.language).moreOptions)
+                    Spacer()
+                }
+                if showsMoreOptions {
+                    Group {
+                        Toggle(strings.loupeStartsOnToggle, isOn: $loupeStartsOn)
+                        Toggle(strings.loupeRememberZoomToggle, isOn: $rememberLoupeZoom)
+                        if !rememberLoupeZoom {
+                            Picker(strings.loupeDefaultZoomLabel, selection: $loupeDefaultZoom) {
+                                ForEach(ScreenshotSupport.captureLoupeDefaultZooms, id: \.self) { zoom in
+                                    Text(zoom.formatted(
+                                        .number.precision(.fractionLength(0...1))) + "×")
+                                        .tag(zoom)
+                                }
                             }
                         }
+                        Picker(strings.loupeWheelZoomLabel,
+                               selection: $steppedLoupeZoomByDefault) {
+                            Text(strings.loupeZoomFast).tag(false)
+                            Text(strings.loupeZoomStepped).tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        Text(strings.loupeZoomOptionCaption)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        previewPositionRow
+                        previewFocusRow
+                        defaultActionRow
                     }
-                    Picker(strings.loupeWheelZoomLabel,
-                           selection: $steppedLoupeZoomByDefault) {
-                        Text(strings.loupeZoomFast).tag(false)
-                        Text(strings.loupeZoomStepped).tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    Text(strings.loupeZoomOptionCaption)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    previewPositionRow
-                    previewFocusRow
-                    defaultActionRow
-                } label: {
-                    Text(FeatureStrings.recorder(l10n.language).moreOptions)
+                    .disclosureIndent()
                 }
             }
 

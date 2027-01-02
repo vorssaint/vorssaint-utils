@@ -49,12 +49,46 @@ enum CommandBarEmojiContract {
             EmojiQueryHabits.encode(store)
         }
     }
+    final class Panel {
+        enum Animation { case `default`, none }
+        var animationBehavior = Animation.default
+        var hasShadow = false
+        var alphaValue = 1
+        var isKey = false
+        func orderFrontRegardless() {}
+        func makeKey() { isKey = true }
+    }
+    final class Droplet {
+        static let shared = Droplet()
+        static var cancellations = 0
+        func cancel() { Self.cancellations += 1 }
+    }
+    enum IslandSettings {
+        static func isEnabled() -> Bool { NotchSupport.isEnabled(in: UserDefaults.standard) }
+        static func commandBarStyle() -> NotchCommandBarStyle? {
+            NotchMascotSupport.commandBarStyle(in: UserDefaults.standard)
+        }
+    }
     final class NotchService {
-        static let shared = NotchService()
+        static var instance: NotchService?
+        static var shared: NotchService {
+            if let instance { return instance }
+            let service = NotchService()
+            instance = service
+            return service
+        }
+        var mascotInBar = true
+        func setMascotInBar(_ away: Bool) { mascotInBar = away }
+        func presentCommandBar() -> Panel? { nil }
+        func commandBarDropSource() -> CGRect? { nil }
         var reactions: [NotchMascotReaction] = []
         func reactMascot(_ reaction: NotchMascotReaction, after delay: TimeInterval = 0) { reactions.append(reaction) }
     }
     final class Service {
+        typealias NSPanel = Panel
+        typealias CommandBarDroplet = Droplet
+        typealias NotchSupport = IslandSettings
+        typealias NotchMascotSupport = IslandSettings
         typealias NotchService = CommandBarEmojiContract.NotchService
         typealias CommandBarEntry = CommandBarEmojiContract.CommandBarEntry
         typealias UserDefaults = CommandBarEmojiContract.UserDefaults
@@ -71,6 +105,9 @@ enum CommandBarEmojiContract {
         var preparedHabitQuery = CommandBarQueryHabits.PreparationCache()
         let habitKey = CommandBarQueryHabits.key
         var isVisible = true
+        var dropSource: CGRect?
+        var islandHost: Panel?
+        var presentation = CommandBarPresentation.window
         var usageCache: [String: CommandBarUse] = [:]
         var queryWhenRun = ""
         var selectionWhenRun = ""
@@ -89,6 +126,8 @@ enum CommandBarEmojiContract {
         UserDefaults.standard = defaults
         defer {
             UserDefaults.standard = nil
+            NotchService.instance = nil
+            Droplet.cancellations = 0
             defaults.removePersistentDomain(forName: domain)
             Catalog.typed = []
         }
@@ -165,7 +204,13 @@ enum CommandBarEmojiContract {
 
         defaults.removeObject(forKey: DefaultsKey.commandBarUsage)
         let row = Catalog.emojiEntries(bar: .enUS).first { $0.id == thumbID }!
+        defaults.set(true, forKey: AppFeature.notch.availabilityKey)
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
         let normal = Service()
+        normal.dropSource = .zero
+        normal.claimKeyboard(with: Panel())
+        suite.expect(Droplet.cancellations == 1 && !NotchService.shared.mascotInBar,
+                     "opening over a returning drop cancels the animation and brings the mascot home")
         NotchService.shared.reactions = []
         normal.finish(row, value: nil)
         suite.expect(CommandBarUsage.decode(defaults.string(forKey: DefaultsKey.commandBarUsage))[thumbID]?.count == 1
@@ -175,6 +220,8 @@ enum CommandBarEmojiContract {
         suite.expect(normal.farewell == .happy && NotchService.shared.reactions == [.celebrate],
                      "a command run from the bar sends the companion home smiling, to hop for it")
         let shortcut = Service()
+        defaults.set(false, forKey: AppFeature.notch.availabilityKey)
+        NotchService.instance = nil
         shortcut.isVisible = false
         shortcut.query = ""
         // An empty argument prompt can retain its completed query after close.
@@ -182,20 +229,27 @@ enum CommandBarEmojiContract {
         shortcut.queryBeforeCompletion = "vol"
         let habitsBeforeShortcut = shortcut.queryHabitStore.store
         shortcut.finish(row, value: nil)
+        suite.expect(NotchService.instance == nil, "running a shortcut leaves an uninstalled island unloaded")
         suite.expect(shortcut.queryMemory == CommandBarQueryMemory()
                      && shortcut.queryHabitStore.store == habitsBeforeShortcut
                      && Service().queryHabitStore.store == habitsBeforeShortcut
                      && CommandBarUsage.decode(defaults.string(forKey: DefaultsKey.commandBarUsage))[thumbID]?.count == 2,
                      "a hidden shortcut counts usage without learning an unseen search")
         let argument = Service()
+        let panel = Panel()
+        argument.claimKeyboard(with: panel)
+        suite.expect(panel.isKey && NotchService.instance == nil && Droplet.cancellations == 1,
+                     "the bar takes the keyboard without reaching for an uninstalled island or its drop")
         argument.mode = .argument
         argument.savedQuery = "original"
         argument.query = "42"
         argument.finish(row, value: 42)
+        suite.expect(NotchService.instance == nil, "finishing a visible command leaves an uninstalled island unloaded")
         suite.expect(argument.queryMemory.boost(query: "original", id: thumbID) == 1
                      && argument.queryMemory.boost(query: "42", id: thumbID) == 0,
                      "argument execution keeps learning from the saved search")
         var transient = row
+        defaults.set(true, forKey: AppFeature.notch.availabilityKey)
         transient.countsUsage = false
         transient.keepsBarOpen = true
         let before = defaults.string(forKey: DefaultsKey.commandBarUsage)

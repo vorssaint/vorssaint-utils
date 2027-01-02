@@ -27,6 +27,8 @@ enum EventTapInstallationTests {
                          "a tap whose run-loop source cannot be created is not installed")
             suite.expect(!unserved.isInstalled,
                          "an unserved tap is never reported as part of the event chain")
+            // The port goes back on the thread that serves these taps.
+            MainHandledTap.settle()
             suite.expect(!CFMachPortIsValid(unservedPort),
                          "the port no run loop can serve is handed back")
             unserved.stop()
@@ -45,7 +47,9 @@ enum EventTapInstallationTests {
             suite.expect(served.install() && served.isInstalled,
                          "a port with a run-loop source is installed")
             served.stop()
-            suite.expect(!served.isInstalled && !CFMachPortIsValid(servedPort),
+            suite.expect(!served.isInstalled, "a stopped tap is out of the event chain at once")
+            MainHandledTap.settle()
+            suite.expect(!CFMachPortIsValid(servedPort),
                          "stopping a served tap hands its port back")
         }
     }

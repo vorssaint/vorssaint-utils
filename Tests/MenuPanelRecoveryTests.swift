@@ -267,6 +267,8 @@ enum MenuPanelRecoveryTests {
         var activationTrackingStarts: Int { NSWorkspace.shared.notificationCenter.additions / 2 }
         var switchesDesktop = false
         func handbackWouldSwitchDesktop(to pid: pid_t) -> Bool { switchesDesktop }
+        var onFullScreenSpace = false
+        func isOnFullScreenSpace(_ screen: NSScreen?) -> Bool { onFullScreenSpace }
         func closePopover() { popover.isShown = false }
         enum menuBarLog {
             static var messages: [String] = []
@@ -923,6 +925,24 @@ enum MenuPanelRecoveryTests {
             DispatchQueue.main.drain()
             expect(source.activations == 0 && host.activationTracking,
                    "moving the panel between metric anchors keeps activation and its tracking")
+        }
+        do {
+            let host = setup(present: false)
+            let source = NSRunningApplication(pid: 777)
+            NSWorkspace.shared.frontmostApplication = source
+            host.onFullScreenSpace = true
+            host.showPopover(animate: false)
+            expect(host.popover.isShown && NSWorkspace.shared.frontmostApplication === source,
+                   "opening the panel on a full-screen Space leaves the app in front, so macOS does not switch Spaces")
+            expect(host.activationTrackingStarts == 1 && host.panelActivationSource === source,
+                   "the panel still follows the app in front when it opens on a full-screen Space")
+        }
+        do {
+            let host = setup(present: false)
+            NSWorkspace.shared.frontmostApplication = NSRunningApplication(pid: 777)
+            host.showPopover(animate: false)
+            expect(NSWorkspace.shared.frontmostApplication === NSRunningApplication.current,
+                   "on a desktop Space the panel still activates Vorssaint")
         }
         runPresentationDiagnostics(expect)
     }

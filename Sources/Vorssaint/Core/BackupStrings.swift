@@ -29,11 +29,14 @@ extension FeatureStrings {
     static func backup(_ language: AppLanguage) -> BackupFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -104,6 +107,25 @@ extension BackupFeatureStrings {
         configFileConfirmTitle: "Save to the settings file?",
         configFileConfirmFormat: "Your current settings are written to %@ as a complete snapshot, replacing that file if it exists. Vorssaint applies it at each launch, so save again after changing settings here.",
         configFileAction: "Save"
+    )
+
+    static let nl = BackupFeatureStrings(
+        title: "Reservekopie",
+        description: "Neem je instellingen mee naar een andere Mac: exporteer alle voorkeuren naar een bestand en importeer het daar. Je notities in Kladblok, klembordgeschiedenis, onderdelen op de Bestandsplank en systeemtoestemmingen blijven op deze Mac.",
+        exportButton: "Exporteer instellingen…",
+        importButton: "Importeer instellingen…",
+        exported: "Reservekopie bewaard",
+        exportFailed: "De reservekopie kon niet worden bewaard.",
+        importConfirmTitle: "Deze instellingen importeren?",
+        importConfirmBody: "Je huidige instellingen worden vervangen door die uit het bestand en de app wordt herstart. Verder verandert er niets op deze Mac.",
+        importConfigFileNotice: "Na het herstarten krijgen de instellingen in je XDG-bestand voorrang op de geïmporteerde waarden.",
+        importMissingIslandBody: "Deze reservekopie bevat geen Dynamic Island-instellingen. De eilandinstellingen van deze Mac blijven behouden. Exporteer opnieuw met Vorssaint 3.4 of nieuwer op de andere Mac om ze mee te nemen. Andere instellingen worden geïmporteerd en de app wordt herstart.",
+        importAction: "Importeer en herstart",
+        invalidFile: "Dit bestand is geen geldige Vorssaint-reservekopie.",
+        configFileButton: "Bewaar in instellingenbestand…",
+        configFileConfirmTitle: "Bewaren in het instellingenbestand?",
+        configFileConfirmFormat: "Je huidige instellingen worden als volledige momentopname naar %@ geschreven. Als het bestand al bestaat, wordt het vervangen. Vorssaint past het bestand bij elke start toe. Bewaar daarom opnieuw nadat je hier instellingen hebt gewijzigd.",
+        configFileAction: "Bewaar"
     )
 
     static let ptBR = BackupFeatureStrings(
@@ -182,6 +204,25 @@ extension BackupFeatureStrings {
         configFileAction: "Guardar"
     )
 
+    static let ca = BackupFeatureStrings(
+        title: "Còpia de seguretat",
+        description: "Porta la configuració a un altre Mac: exporta totes les preferències a un arxiu i importa’l allà. El contingut de “Bloc de notes”, l’historial del porta-retalls, els ítems del prestatge i els permisos del sistema no surten mai d’aquest Mac.",
+        exportButton: "Exporta la configuració…",
+        importButton: "Importa la configuració…",
+        exported: "S’ha desat la còpia de seguretat",
+        exportFailed: "No s’ha pogut desar la còpia de seguretat.",
+        importConfirmTitle: "Vols importar aquesta configuració?",
+        importConfirmBody: "La configuració actual se substitueix per la de l’arxiu i l’app es reinicia. No es toca res més d’aquest Mac.",
+        importConfigFileNotice: "Quan l’app es reiniciï, la configuració de l’arxiu XDG prevaldrà sobre els valors importats.",
+        importMissingIslandBody: "Aquesta còpia de seguretat no té configuració de la Dynamic Island. Es conservarà la d’aquest Mac. Per copiar-la, torna a exportar amb el Vorssaint 3.4 o posterior des de l’altre Mac. S’importarà la resta de la configuració i l’app es reiniciarà.",
+        importAction: "Importa i reinicia",
+        invalidFile: "Aquest arxiu no és una còpia de seguretat vàlida del Vorssaint.",
+        configFileButton: "Desa a l’arxiu de configuració…",
+        configFileConfirmTitle: "Vols desar-ho a l’arxiu de configuració?",
+        configFileConfirmFormat: "La configuració actual s’escriu a %@ com una còpia completa i substitueix aquest arxiu si ja existeix. El Vorssaint l’aplica cada vegada que s’obre, així que torna a desar-la després de canviar la configuració aquí.",
+        configFileAction: "Desa"
+    )
+
     static let sk = BackupFeatureStrings(
         title: "Záloha",
         description: "Preneste svoje nastavenia na iný Mac: exportujte všetky predvoľby do súboru a tam ich importujte. Poznámkový blok, história schránky, položky police a systémové povolenia nikdy neopustia tento Mac.",
@@ -199,6 +240,25 @@ extension BackupFeatureStrings {
         configFileConfirmTitle: "Uložiť do súboru nastavení?",
         configFileConfirmFormat: "Všetky aktuálne nastavenia sa zapíšu do %@ a nahradia tento súbor, ak už existuje. Vorssaint ho použije pri každom spustení, preto po zmene nastavení tu uložte znova.",
         configFileAction: "Uložiť"
+    )
+
+    static let cs = BackupFeatureStrings(
+        title: "Záloha",
+        description: "Přeneste svá nastavení na jiný Mac: exportujte všechny předvolby do souboru a tam je importujte. Poznámkový blok, historie schránky, položky police a systémová oprávnění nikdy neopustí tento Mac.",
+        exportButton: "Exportovat nastavení…",
+        importButton: "Importovat nastavení…",
+        exported: "Záloha uložena",
+        exportFailed: "Zálohu se nepodařilo uložit.",
+        importConfirmTitle: "Importovat tato nastavení?",
+        importConfirmBody: "Vaše aktuální nastavení se nahradí nastaveními ze souboru a aplikace se restartuje. Nic jiného se na tomto Macu nezmění.",
+        importConfigFileNotice: "Po opětovném spuštění mají nastavení ze souboru XDG přednost před importovanými hodnotami.",
+        importMissingIslandBody: "Tato záloha neobsahuje nastavení Dynamic Island. Nastavení na tomto Macu zůstanou zachována. Pokud je chcete přenést z druhého Macu, exportujte zálohu znovu ve Vorssaint 3.4 nebo novějším. Ostatní nastavení se importují a aplikace se restartuje.",
+        importAction: "Importovat a restartovat",
+        invalidFile: "Tento soubor není platná záloha Vorssaint.",
+        configFileButton: "Uložit do souboru nastavení…",
+        configFileConfirmTitle: "Uložit do souboru nastavení?",
+        configFileConfirmFormat: "Všechna aktuální nastavení se zapíšou do %@ a nahradí tento soubor, pokud už existuje. Vorssaint ho použije při každém spuštění, proto po změně nastavení zde uložte znovu.",
+        configFileAction: "Uložit"
     )
 
     static let de = BackupFeatureStrings(

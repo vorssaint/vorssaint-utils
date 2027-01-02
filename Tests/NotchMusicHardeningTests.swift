@@ -156,7 +156,10 @@ enum NotchMusicCommandContract {
     enum NotchQueueSupport { static func isEnabled() -> Bool { true } }
     enum NotchLyricsService {
         static let shared = Reader()
-        final class Reader { func playbackChanged(_ playback: NotchPlayback?) {} }
+        final class Reader {
+            var onChange: ((NotchPlayback?) -> Void)?
+            func playbackChanged(_ playback: NotchPlayback?) { onChange?(playback) }
+        }
     }
     final class Scheduler {
         var jobs: [() -> Void] = []
@@ -200,6 +203,7 @@ enum NotchMusicHardeningTests {
         NotchPlaybackRoutingTests.run(suite)
         lyricExpansion(suite)
         lyricLifecycle(suite)
+        spotifyCrossfade(suite)
         lyricLookup(suite)
         lyricPicker(suite)
         queueSelection(suite)
@@ -751,6 +755,158 @@ enum NotchMusicHardeningTests {
         NotchLyricsContract.Preferences.enabled = false
         service.hide()
         suite.expect(service.lyrics == nil && service.track == nil, "feature removal clears the cache even when it arrives through the hide path")
+    }
+
+    private static func spotifyCrossfade(_ suite: TestSuite) {
+        typealias Adapter = NotchPlaybackRoutingContract
+        typealias Music = NotchMusicCommandContract
+        typealias Context = NotchLyricsContract
+        typealias Download = Context.NotchLyricsDownload
+        let music = Music.Service(), lyrics = Context.LookupService()
+        let previousPlayer = NotchPreferredPlayer.lastPlayed
+        Context.Preferences.online = true
+        Music.NotchLyricsService.shared.onChange = lyrics.playbackChanged
+        defer {
+            Music.NotchLyricsService.shared.onChange = nil
+            NotchPreferredPlayer.lastPlayed = previousPlayer
+            Context.Preferences.online = false
+            Download.requests = []
+            Adapter.publish(nil)
+            Adapter.lastPosition = nil
+        }
+        let epoch = Date(timeIntervalSinceReferenceDate: 100)
+        // Publish the adapter's real revision and clock, then use the same
+        // decoded snapshot for the music service and the view's follow-up.
+        func reading(_ duration: Double, at time: Double, item: String? = "one",
+                     player: String = "com.spotify.client", pid: Int32 = 42,
+                     elapsed: Double? = 0.25, sampled: Double = 0, playing: Bool = true,
+                     album: String = "Recording") -> NotchPlayback {
+            let target = Adapter.Target(pid: pid, bundleIdentifier: player, path: NSObject())
+            let now = epoch.addingTimeInterval(time)
+            var reply: [String: Any] = ["pid": pid, "displayID": player, "isPlaying": playing,
+                "kMRMediaRemoteNowPlayingInfoTitle": "Song", "kMRMediaRemoteNowPlayingInfoArtist": "Example",
+                "kMRMediaRemoteNowPlayingInfoAlbum": album, "kMRMediaRemoteNowPlayingInfoDuration": duration,
+                "kMRMediaRemoteNowPlayingInfoPlaybackRate": playing ? 1.0 : 0.0]
+            reply["itemIdentifier"] = item
+            let context = Adapter.publish(target, info: reply)
+            reply["playbackRevision"] = context?.revision.uuidString
+            if let elapsed {
+                Adapter.settlePosition(&reply, sample: (elapsed, epoch.addingTimeInterval(sampled)),
+                                       revision: context?.revision, now: now)
+            } else { Adapter.lastPosition = nil }
+            return NotchPlayback.decode(Adapter.encodedReply(reply), now: now,
+                                        commandContext: NotchPlaybackContext(reply: reply))!
+        }
+        func show(_ playback: NotchPlayback?, visible: Bool = true) {
+            music.apply(.init(playback: playback, artwork: nil, tint: nil, sources: [], automatic: true, selectedPID: nil))
+            lyrics.update(playback: music.playback, visible: visible)
+        }
+        func begin(_ playback: NotchPlayback) {
+            lyrics.stop()
+            Download.requests = []
+            show(playback)
+        }
+        let payload = Data(#"{"trackName":"Song","artistName":"Example","albumName":"Recording","duration":93.257,"syncedLyrics":"[00:01]Verse"}"#.utf8)
+        let full = reading(93.257, at: 0), shorter = reading(89.257, at: 1)
+        let original = NotchMusicIdentity(full)
+        suite.expect(full.rate == 1 && shorter.rate == 1 && full.elapsed == 0.25 && shorter.elapsed == 1.25,
+                     "the adapter advances playback from its original timestamp")
+        suite.expect(full.commandContext != nil && full.commandContext == shorter.commandContext
+                     && original != NotchMusicIdentity(shorter), "the adapter keeps its revision while durations remain distinct")
+        begin(full)
+        Download.requests[0].completion(.payload(payload))
+        Context.DispatchQueue.main.drain()
+        lyrics.memory.adjustOffset(by: 0.75)
+        let generation = lyrics.generation
+        show(shorter)
+        suite.expect(music.playback?.duration == 89.257 && lyrics.track == original && lyrics.state == .ready
+                     && lyrics.lyrics?.lines.first?.text == "Verse" && lyrics.memory.offset == 0.75
+                     && lyrics.generation == generation && Download.requests.count == 1,
+                     "Spotify 93.257 to 89.257 keeps the original lyrics, offset and lookup while playback uses the new length")
+        show(reading(89.257, at: 20, playing: false))
+        lyrics.hide()
+        show(reading(89.257, at: 30))
+        suite.expect(lyrics.state == .ready && lyrics.memory.offset == 0.75 && Download.requests.count == 1,
+                     "pausing and reopening the confirmed track later keeps the lyric adjustment")
+        show(reading(89.257, at: 31, item: "two"))
+        suite.expect(lyrics.lyrics == nil && lyrics.memory.offset == 0 && Download.requests.count == 2,
+                     "equal labels and length with a different item still start a new lookup")
+
+        Context.Preferences.online = false
+        begin(full)
+        let imported = NotchLyrics(lines: [.init(time: 1, text: "Imported")], plain: "", instrumental: false)
+        lyrics.memory.replace(imported, for: original)
+        lyrics.memory.adjustOffset(by: 1)
+        lyrics.hide()
+        show(shorter, visible: false)
+        lyrics.update(playback: music.playback, visible: true)
+        suite.expect(lyrics.lyrics == imported && lyrics.memory.offset == 1 && Download.requests.isEmpty,
+                     "a hidden import survives the transition and reopening offline")
+        show(nil)
+        suite.expect(lyrics.track == nil && lyrics.lyrics == nil, "the adapter reporting no song clears the import")
+        Context.Preferences.online = true
+        let start = reading(93.257, at: 0)
+        begin(start)
+        let pending = Download.requests[0]
+        show(reading(81.257, at: 1))
+        pending.completion(.payload(payload))
+        Context.DispatchQueue.main.drain()
+        suite.expect(!pending.session.cancelled && lyrics.state == .ready && Download.requests.count == 1,
+                     "the original in-flight lookup can finish at the twelve-second boundary")
+        show(reading(80.257, at: 2))
+        suite.expect(lyrics.lyrics == nil && Download.requests.count == 2, "successive reductions cannot accumulate")
+        begin(start)
+        Download.requests[0].completion(.failed)
+        Context.DispatchQueue.main.drain()
+        show(reading(89.257, at: 1))
+        suite.expect(lyrics.state == .failed && Download.requests.count == 1, "a fade does not retry a failed lookup")
+        lyrics.retry()
+        let late = Download.requests.last!
+        show(reading(89.257, at: 2, item: "two"))
+        late.completion(.payload(payload))
+        Context.DispatchQueue.main.drain()
+        suite.expect(late.session.cancelled && lyrics.lyrics == nil && lyrics.state == .loading,
+                     "a late retry result cannot reach the next item")
+
+        func changed(_ first: NotchPlayback, _ next: NotchPlayback, _ reason: String) {
+            begin(first)
+            let request = Download.requests.first
+            show(next)
+            suite.expect(lyrics.track == NotchMusicIdentity(next) && request?.session.cancelled == true
+                         && (next.duration == 0 ? lyrics.state == .unavailable : Download.requests.count == 2), reason)
+        }
+        let first = reading(93.257, at: 0)
+        changed(first, reading(81.2, at: 1), "a reduction over twelve seconds is rejected before rounding")
+        changed(first, reading(94, at: 1), "duration increases are ordinary corrections")
+        changed(first, reading(89.257, at: 18), "a mid-song correction is not a crossfade")
+        changed(first, reading(89.257, at: 60, sampled: 60), "a long sleep breaks continuity even near the start")
+        changed(first, reading(89.257, at: -1, elapsed: 1), "out-of-order readings cannot confirm a fade")
+        changed(first, reading(89.257, at: 0, elapsed: 0.5), "the sample clock must advance")
+        changed(first, reading(89.257, at: 1, elapsed: 9), "a seek breaks continuity even during the intro")
+        changed(first, reading(89.257, at: 1, elapsed: nil), "a missing playback position is not evidence")
+        changed(first, reading(89.257, at: 1, elapsed: 0, sampled: 1), "a restarted position with a reused ID is a new play")
+        changed(first, reading(89.257, at: 1, album: "Other"), "a reused ID cannot override different metadata")
+        var noContext = reading(89.257, at: 1)
+        noContext.commandContext = nil
+        changed(first, noContext, "an item alone cannot prove that the same playback continued")
+        changed(first, reading(0, at: 1), "an unknown duration clears the old lookup")
+        show(reading(89.257, at: 2))
+        suite.expect(lyrics.state == .loading && Download.requests.count == 2, "a duration arriving later enables the lookup")
+        begin(first)
+        show(reading(93.257, at: 0.5, playing: false))
+        show(reading(89.257, at: 1))
+        suite.expect(Download.requests.count == 2, "resuming does not establish a fade across the pause")
+        Adapter.publish(nil)
+        changed(first, reading(89.257, at: 1), "the same ID in a new adapter revision cannot reuse the lookup")
+        changed(reading(93.257, at: 0), reading(89.257, at: 1, pid: 43), "a new process is a new playback")
+        changed(reading(93.257, at: 0, player: "com.apple.Music"), reading(89.257, at: 1, player: "com.apple.Music"),
+                "another player still uses its exact duration")
+        for item: String? in [nil, "", "bad\0id", String(repeating: "a", count: 513)] {
+            let a = reading(93.257, at: 0, item: item), b = reading(89.257, at: 1, item: item)
+            suite.expect(a.itemIdentifier == nil && b.itemIdentifier == nil && a.commandContext != b.commandContext,
+                         "without a valid ID the adapter's revision includes the duration")
+            changed(a, b, "a metadata-only match cannot keep the old lyrics")
+        }
     }
 
     private static func lyricLookup(_ suite: TestSuite) {

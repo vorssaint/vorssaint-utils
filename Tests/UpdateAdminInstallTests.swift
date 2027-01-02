@@ -34,10 +34,9 @@ enum UpdateAdminInstallContract {
             }
         }
     }
-    final class Application {
-        func terminate(_ sender: Any?) { events.append("quit") }
+    enum AppDelegate {
+        static func terminateForBundleChange() { events.append("quit for bundle change") }
     }
-    static let NSApp = Application()
     struct L10n {
         struct Text { let adminPromptUpdate = "update" }
         static let shared = L10n()
@@ -60,8 +59,8 @@ enum UpdateAdminInstallContract {
             AdminShell.answer?(granted)
             DispatchQueue.main.flush()
             if granted {
-                suite.expect(events == ["prompt", "quit"] && !ExtraBrightnessService.shared.onScreen,
-                             "an approved install quits without bringing the overlay back")
+                suite.expect(events == ["prompt", "quit for bundle change"] && !ExtraBrightnessService.shared.onScreen,
+                             "only an approved install requests the committed bundle change exit")
             } else {
                 suite.expect(events == ["prompt", "overlay", "offer 9.9.9"]
                                  && ExtraBrightnessService.shared.onScreen,

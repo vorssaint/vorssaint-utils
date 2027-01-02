@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
-import Foundation
+import AppKit
 
 /// How tightly the menu bar metric blocks pack together. The standard reserve
 /// keeps every number rock-steady by sizing blocks for their largest possible
@@ -204,6 +204,31 @@ enum MenuBarSpacingSupport {
         case .standard: return readableStyle ? "  " : " "
         case .compact: return readableStyle ? " " : "\u{200A}"
         }
+    }
+
+    /// MenuBarRenderer wraps each cached image in a fresh attachment every tick.
+    /// Normalize only those wrappers for comparison so the text, spacing and
+    /// every other attribute still have to match the button's current title.
+    static func metricTitleMatches(_ title: NSAttributedString, current: NSAttributedString) -> Bool {
+        guard title.length == current.length else { return false }
+        var comparison: NSMutableAttributedString?
+        var index = 0
+        while index < title.length {
+            var range = NSRange()
+            let value = title.attribute(.attachment, at: index, effectiveRange: &range)
+            if let next = value as? NSTextAttachment {
+                var oldRange = NSRange()
+                guard range.length == 1, type(of: next) == NSTextAttachment.self, let image = next.image,
+                      let previous = current.attribute(.attachment, at: index, effectiveRange: &oldRange) as? NSTextAttachment,
+                      oldRange == range, type(of: previous) == NSTextAttachment.self,
+                      previous.image === image, previous.bounds == next.bounds,
+                      previous.lineLayoutPadding == next.lineLayoutPadding else { return false }
+                if comparison == nil { comparison = NSMutableAttributedString(attributedString: title) }
+                comparison?.addAttribute(.attachment, value: previous, range: range)
+            }
+            index = NSMaxRange(range)
+        }
+        return (comparison ?? title).isEqual(to: current)
     }
 
     /// Whether the app glyph may hide so the menu bar shows metrics only

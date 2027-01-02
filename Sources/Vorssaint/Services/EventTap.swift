@@ -17,9 +17,10 @@ import Foundation
 /// refuses to be installed or re-armed again; an owner that wants the feature
 /// back makes a new instance from the same preferences.
 ///
-/// Main thread only: the tap is served by the main run loop and the handler
-/// runs there. Taps that must not wait for the UI are served by their own
-/// thread and are not migrated to this type yet.
+/// Main thread only: the handler runs there, while the port is served by the
+/// relay thread of `MainHandledTap`, so an event is never held for longer than
+/// that relay waits for the main thread. Taps whose handler runs on a thread
+/// of their own are not migrated to this type yet.
 final class EventTap {
     typealias Handler = (CGEventType, CGEvent) -> Unmanaged<CGEvent>?
 
@@ -32,7 +33,7 @@ final class EventTap {
             _ place: CGEventTapPlacement,
             _ options: CGEventTapOptions,
             _ mask: CGEventMask,
-            _ callback: CGEventTapCallBack,
+            _ callback: @escaping MainHandledTap.Callback,
             _ userInfo: UnsafeMutableRawPointer?
         ) -> CFMachPort?
 
@@ -42,7 +43,7 @@ final class EventTap {
 
         static let live = Creation(
             port: { location, place, options, mask, callback, userInfo in
-                CGEvent.tapCreate(
+                MainHandledTap.create(
                     tap: location,
                     place: place,
                     options: options,
@@ -90,8 +91,8 @@ final class EventTap {
         lifetime = EventTapLifetime(rearm: rearm)
     }
 
-    /// Creates the tap and serves it on the main run loop. Main thread only.
-    /// A lifetime that already ended refuses to install.
+    /// Creates the tap and has it served. Main thread only. A lifetime that
+    /// already ended refuses to install.
     @discardableResult
     func install() -> Bool {
         guard lifetime.isActive else { return false }
@@ -111,17 +112,19 @@ final class EventTap {
 
         // A port no run loop serves would still be enabled and would make the
         // window server wait for an answer on every event. Nothing can be
-        // served from it, so the port goes straight back and installation
-        // fails instead of reporting a tap that will never see an event.
+        // served from it, so it is switched off and handed back, and
+        // installation fails instead of reporting a tap that will never see
+        // an event.
         guard let createdSource = creation.source(created) else {
-            CFMachPortInvalidate(created)
+            creation.setEnabled(created, false)
+            MainHandledTap.retire(created, source: nil)
             return false
         }
         lock.withLock {
             port = created
             source = createdSource
         }
-        CFRunLoopAddSource(CFRunLoopGetMain(), createdSource, .commonModes)
+        MainHandledTap.serve(createdSource)
         creation.setEnabled(created, true)
         return true
     }
@@ -139,12 +142,7 @@ final class EventTap {
         guard lifetime.stop() || port != nil else { return }
         if let port {
             creation.setEnabled(port, false)
-        }
-        if let source {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-        }
-        if let port {
-            CFMachPortInvalidate(port)
+            MainHandledTap.retire(port, source: source)
         }
     }
 
@@ -156,7 +154,7 @@ final class EventTap {
     /// back a turn later, so owners ask this rather than whether a tap exists.
     var isActive: Bool { lifetime.isActive }
 
-    /// Runs on the thread serving the tap.
+    /// Runs on the main thread.
     private func receive(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         guard type == .tapDisabledByTimeout || type == .tapDisabledByUserInput else {
             return handler(type, event)

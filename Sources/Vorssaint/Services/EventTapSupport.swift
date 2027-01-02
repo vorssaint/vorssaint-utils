@@ -43,7 +43,7 @@ final class EventTapLifetime {
     var policyConsultations: Int { lock.withLock { policyAsks } }
 
     /// The decision for a `tapDisabledByTimeout`/`tapDisabledByUserInput`
-    /// notice. Must be called on the thread that serves the tap.
+    /// notice. Must be called on the thread the tap's handler runs on.
     func recovery() -> EventTapRecovery {
         lock.lock()
         let active = !stopped
