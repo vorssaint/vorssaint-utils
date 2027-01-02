@@ -25,11 +25,13 @@ enum USBOutputIdentity {
         return (Endpoint(vendor: parts[1], product: parts[2], streams: parts[4]), location)
     }
 
-    static func rebind(_ saved: [String], connected: [String],
+    // A hexadecimal serial can look exactly like a location. Only migrate
+    // UIDs observed at their matching USB port while the device was present.
+    private static let evidenceKey = "verifiedLocationBasedUSBOutputUIDs"
+
+    static func rebind(_ saved: [String], connected: [String], defaults: UserDefaults = .standard,
                        verified: (Endpoint, UInt32) -> Bool = uniqueSeriallessDevice) -> [String] {
         let live = Set(connected)
-        guard saved.contains(where: { !live.contains($0) && $0.hasPrefix("AppleUSBAudioEngine:") })
-        else { return saved }
         func groups(_ ids: [String]) -> [Endpoint: [String]] {
             var result: [Endpoint: [String]] = [:]
             for id in ids {
@@ -38,11 +40,18 @@ enum USBOutputIdentity {
             return result
         }
         let known = groups(saved), available = groups(connected)
+        let prior = defaults.stringArray(forKey: evidenceKey) ?? []
+        let verifiedLive = Set(connected.filter { uid in
+            guard let (key, location) = parse(uid), available[key]?.count == 1 else { return false }
+            return verified(key, location)
+        })
+        // Drop contradictory live observations. Bound history across port changes.
+        let history = Array((prior.filter { !live.contains($0) } + verifiedLive.sorted()).suffix(128))
+        if history != prior { defaults.set(history, forKey: evidenceKey) }
         return saved.map { old in
-            guard !live.contains(old), let (key, _) = parse(old), known[key]?.count == 1,
+            guard prior.contains(old), !live.contains(old), let (key, _) = parse(old), known[key]?.count == 1,
                   let matches = available[key], matches.count == 1,
-                  let current = matches.first, let (_, location) = parse(current),
-                  verified(key, location) else { return old }
+                  let current = matches.first, verifiedLive.contains(current) else { return old }
             return current
         }
     }
