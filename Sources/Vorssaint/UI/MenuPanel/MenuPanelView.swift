@@ -3123,7 +3123,7 @@ struct KeepAwakeCard: View {
         case .tr: return "Başlatmak için bir çipe tıklayın. Durdurmak için tekrar tıklayın"
         case .ru: return "Нажмите на чип, чтобы начать. Нажмите снова, чтобы остановить"
         case .es: return "Haz clic en un chip para empezar. Vuelve a hacer clic para detener"
-        case .ca: return "Fes clic a un xip per començar. Torna-hi a fer clic per aturar-lo"
+        case .ca: return "Fes clic a un botó per començar. Torna-hi a fer clic per aturar-ho"
         case .sk: return "Kliknutím na čip spustíte. Ďalším kliknutím zastavíte"
         case .cs: return "Kliknutím na tlačítko spustíte bdělý režim. Dalším kliknutím ho zastavíte"
         case .de: return "Chip anklicken zum Starten. Erneut anklicken zum Beenden"

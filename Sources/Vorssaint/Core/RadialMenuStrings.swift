@@ -840,7 +840,7 @@ extension RadialMenuFeatureStrings {
         presetWindowLayout: "Disposició de finestres",
         presetQuickToggles: "Accions ràpides",
         presetBlank: "En blanc",
-        colorAccent: "Contrast",
+        colorAccent: "Color de contrast",
         colorBlue: "Blau",
         // macOS’s names for these colors: Morat for Purple, Anyil for Indigo.
         colorPurple: "Morat",

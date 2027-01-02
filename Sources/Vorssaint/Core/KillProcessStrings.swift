@@ -273,7 +273,7 @@ extension KillProcessFeatureStrings {
         columnMemory: "Memòria",
         columnPID: "PID",
         groupToggle: "Agrupa els processos relacionats",
-        groupCaption: "Agrupa els processos auxiliars sota l’app que en és responsable.",
+        groupCaption: "Agrupa els processos auxiliars sota l’app que n’és responsable.",
         commandBarToggle: "Mostra a la barra d’ordres",
         commandBarCaption: "Afegeix els processos en execució a la barra d’ordres, perquè els puguis trobar i finalitzar sense obrir la configuració.",
         refreshTooltip: "Actualitza",
