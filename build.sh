@@ -595,6 +595,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Switcher/SwitcherFocusBurst.swift
         Sources/Vorssaint/Services/Switcher/WindowEnumeratorAccessibilityPrefetch.swift
         Sources/Vorssaint/Services/Metrics/MetricFormat.swift
+        Sources/Vorssaint/Services/Metrics/DiskUsageHistoryStore.swift
         Sources/Vorssaint/Services/Metrics/VMStatisticsDecoder.swift
         Sources/Vorssaint/Services/KeepAwakeAutomationSupport.swift
         Sources/Vorssaint/Services/SudoersSupport.swift

@@ -1678,5 +1678,39 @@ enum UtilitiesFeatureTests {
                 && diskExclusionsListCode.contains("QuickTogglesSupport.isExcluded("),
                "the exclusions picker asks the shared exclusion test, UUID included, not a name-only one")
 
+        // MARK: Hover panel row layout
+        // The hover panel's value column used to be one shared NSGridView
+        // column, so its width tracked the widest VALUE across every row —
+        // and the Net row's byte-formatted reading changes length with
+        // throughput on almost every refresh, which kept resizing that
+        // column and visibly moved every other row's value even though
+        // their own content hadn't changed. This is a view, so it is only
+        // assertable as text: pin the shape that replaced it, not the fix's
+        // wording.
+        let hoverPanelCode = ((try? String(
+            contentsOfFile: "Sources/Vorssaint/App/StatusItemHoverPanel.swift",
+            encoding: .utf8)) ?? "").components(separatedBy: "\n")
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            .joined(separator: "\n")
+        suite.expect(!hoverPanelCode.isEmpty, "the hover panel reads back for its shape check")
+        suite.expect(!hoverPanelCode.contains("NSGridView"),
+               "the hover panel's rows are not a shared grid column, whose width tracks the widest value across every row")
+        let labelWidthExpression = hoverPanelCode
+            .components(separatedBy: "let labelWidth =").dropFirst().first?
+            .components(separatedBy: "for row in content.rows").first ?? ""
+        suite.expect(labelWidthExpression.contains("$0.label") && !labelWidthExpression.contains("$0.value"),
+               "the shared row width comes from label text (a fixed, short vocabulary), never from value text that changes with live data")
+        let showBody = hoverPanelCode
+            .components(separatedBy: "func show(near buttonScreenFrame").last?
+            .components(separatedBy: "\n    func ").first ?? ""
+        if let guardRange = showBody.range(of: "content == lastAppliedContent"),
+           let applyRange = showBody.range(of: "apply(content)") {
+            suite.expect(guardRange.lowerBound < applyRange.lowerBound,
+                   "show(near:content:) checks whether the content actually changed before rebuilding the panel")
+        } else {
+            suite.expect(false,
+                   "show(near:content:) should skip rebuilding the panel when the content hasn't changed since the last call")
+        }
+
     }
 }
