@@ -1853,6 +1853,15 @@ def main():
           + declaration(usage, "    private func groupedByApp(").replace("private func", "func", 1)
           + declaration(usage, "    private func groupedNetworkByApp(").replace("private func", "func", 1)
           + "}\n}\n")
+    write("ProcessMemory.swift", "import Darwin\nimport Foundation\n"
+          + "extension ProcessMemoryTests {\n"
+          + "typealias ProcessUsage = ProcessForceQuitTests.ProcessUsage\n"
+          + "enum Sampler {\n"
+          + declaration(usage, "    static func memoryFootprintsPerPid(")
+          + declaration(usage, "    static func mergeMemorySamples(")
+          + declaration(usage, "    private static func physicalFootprint(")
+          + declaration(usage, "    static func parsePSMemoryRows(")
+          + "}\n}\n")
     write("NotchActivationButton.swift", "import AppKit\n"
           + declaration("Sources/Vorssaint/Services/Notch/NotchWindowHost.swift", "final class NotchActivationButton:"))
     write("NotchPanel.swift", "import AppKit\n"
