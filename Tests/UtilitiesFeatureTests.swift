@@ -1536,6 +1536,8 @@ enum UtilitiesFeatureTests {
 
         // MARK: Quick toggles
 
+        BackgroundSoundsTests.run(suite)
+
         suite.expect(QuickTogglesSupport.emptyTrashSource == "tell application \"Finder\" to empty trash",
                "the Trash script asks the Finder and nothing else")
         suite.expect(QuickTogglesSupport.isPermissionError(-1743)

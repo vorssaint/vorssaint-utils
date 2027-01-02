@@ -42,6 +42,7 @@ struct QuickToggleFeatureStrings {
     let displayOffCaption: String
     let screenSaverTitle: String
     let screenSaverCaption: String
+    let backgroundSoundsTitle: String
     let actionFailed: String
 }
 
@@ -107,6 +108,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "The Mac keeps running with the display off.",
         screenSaverTitle: "Start the screen saver",
         screenSaverCaption: "Starts right away, on every display.",
+        backgroundSoundsTitle: "Background Sounds",
         actionFailed: "Could not complete."
     )
 
@@ -146,6 +148,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "De Mac blijft actief met uitgeschakeld beeldscherm.",
         screenSaverTitle: "Start de schermbeveiliging",
         screenSaverCaption: "Start direct op elk beeldscherm.",
+        backgroundSoundsTitle: "Achtergrondgeluiden",
         actionFailed: "Uitvoeren mislukt."
     )
 
@@ -185,6 +188,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "O Mac continua funcionando com a tela apagada.",
         screenSaverTitle: "Iniciar o protetor de tela",
         screenSaverCaption: "Começa na hora, em todas as telas.",
+        backgroundSoundsTitle: "Sons de Fundo",
         actionFailed: "Não foi possível concluir."
     )
 
@@ -224,6 +228,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "Mac ekran kapalıyken çalışmaya devam eder.",
         screenSaverTitle: "Ekran koruyucuyu başlat",
         screenSaverCaption: "Hemen, tüm ekranlarda başlar.",
+        backgroundSoundsTitle: "Arka Plan Sesleri",
         actionFailed: "Tamamlanamadı."
     )
 
@@ -263,6 +268,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "Mac продолжает работать с выключенным экраном.",
         screenSaverTitle: "Запустить заставку",
         screenSaverCaption: "Запускается сразу на всех экранах.",
+        backgroundSoundsTitle: "Фоновые звуки",
         actionFailed: "Не удалось выполнить."
     )
 
@@ -302,6 +308,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "El Mac sigue funcionando con la pantalla apagada.",
         screenSaverTitle: "Iniciar el salvapantallas",
         screenSaverCaption: "Empieza al momento, en todas las pantallas.",
+        backgroundSoundsTitle: "Sonidos de fondo",
         actionFailed: "No se pudo completar."
     )
 
@@ -341,6 +348,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "El Mac continua funcionant amb la pantalla apagada.",
         screenSaverTitle: "Activa l’estalvi de pantalla",
         screenSaverCaption: "S’activa immediatament, a totes les pantalles.",
+        backgroundSoundsTitle: "Sons de fons",
         actionFailed: "No s’ha pogut completar."
     )
 
@@ -380,6 +388,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "Mac beží ďalej aj s vypnutou obrazovkou.",
         screenSaverTitle: "Spustiť šetrič obrazovky",
         screenSaverCaption: "Spustí sa hneď, na všetkých displejoch.",
+        backgroundSoundsTitle: "Zvuky na pozadí",
         actionFailed: "Nepodarilo sa dokončiť."
     )
 
@@ -419,6 +428,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "Mac běží dál i s vypnutou obrazovkou.",
         screenSaverTitle: "Spustit spořič obrazovky",
         screenSaverCaption: "Spustí se hned, na všech displejích.",
+        backgroundSoundsTitle: "Zvuky na pozadí",
         actionFailed: "Nepodařilo se dokončit."
     )
 
@@ -458,6 +468,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "Der Mac läuft mit ausgeschaltetem Bildschirm weiter.",
         screenSaverTitle: "Bildschirmschoner starten",
         screenSaverCaption: "Startet sofort, auf allen Bildschirmen.",
+        backgroundSoundsTitle: "Hintergrundgeräusche",
         actionFailed: "Konnte nicht abgeschlossen werden."
     )
 
@@ -497,6 +508,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "Le Mac continue de fonctionner écran éteint.",
         screenSaverTitle: "Lancer l’économiseur d’écran",
         screenSaverCaption: "Démarre aussitôt, sur tous les écrans.",
+        backgroundSoundsTitle: "Sons en arrière-plan",
         actionFailed: "Impossible de terminer."
     )
 
@@ -536,6 +548,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "Il Mac continua a funzionare con lo schermo spento.",
         screenSaverTitle: "Avvia il salvaschermo",
         screenSaverCaption: "Parte subito, su tutti gli schermi.",
+        backgroundSoundsTitle: "Suoni di sottofondo",
         actionFailed: "Impossibile completare."
     )
 
@@ -575,6 +588,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "画面を消しても Mac は動き続けます。",
         screenSaverTitle: "スクリーンセーバを開始",
         screenSaverCaption: "すべてのディスプレイですぐに始まります。",
+        backgroundSoundsTitle: "バックグラウンドサウンド",
         actionFailed: "完了できませんでした。"
     )
 
@@ -614,6 +628,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "화면이 꺼져도 Mac은 계속 작동합니다.",
         screenSaverTitle: "화면 보호기 시작",
         screenSaverCaption: "모든 디스플레이에서 바로 시작됩니다.",
+        backgroundSoundsTitle: "배경 사운드",
         actionFailed: "완료할 수 없습니다."
     )
 
@@ -653,6 +668,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "显示器关闭后 Mac 继续运行。",
         screenSaverTitle: "启动屏幕保护程序",
         screenSaverCaption: "在所有显示器上立即启动。",
+        backgroundSoundsTitle: "背景音",
         actionFailed: "无法完成。"
     )
 
@@ -692,6 +708,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "螢幕關閉後 Mac 仍繼續運作。",
         screenSaverTitle: "啟動螢幕保護程式",
         screenSaverCaption: "在所有顯示器上立即啟動。",
+        backgroundSoundsTitle: "背景聲音",
         actionFailed: "無法完成。"
     )
 
@@ -731,6 +748,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "螢幕關閉後 Mac 仍繼續運作。",
         screenSaverTitle: "啟動螢幕保護程式",
         screenSaverCaption: "在所有顯示器上立即啟動。",
+        backgroundSoundsTitle: "背景聲音",
         actionFailed: "無法完成。"
     )
     static let uk = QuickToggleFeatureStrings(
@@ -769,6 +787,7 @@ extension QuickToggleFeatureStrings {
         displayOffCaption: "Mac продовжує працювати з вимкненим екраном.",
         screenSaverTitle: "Запустити зберігач екрана",
         screenSaverCaption: "Запускається одразу, на кожному дисплеї.",
+        backgroundSoundsTitle: "Фонові звуки",
         actionFailed: "Не вдалося завершити."
     )
 }

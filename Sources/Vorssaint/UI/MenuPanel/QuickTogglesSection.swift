@@ -81,6 +81,7 @@ struct QuickTogglesList: View {
     @AppStorage(DefaultsKey.panelToggleLockScreen) private var showLockScreen = true
     @AppStorage(DefaultsKey.panelToggleDisplayOff) private var showDisplayOff = true
     @AppStorage(DefaultsKey.panelToggleScreenSaver) private var showScreenSaver = true
+    @AppStorage(DefaultsKey.panelToggleBackgroundSounds) private var showBackgroundSounds = true
     @AppStorage(DefaultsKey.panelToggleOrder) private var toggleOrderRaw = ""
 
     let editing: Bool
@@ -114,7 +115,8 @@ struct QuickTogglesList: View {
                     DefaultsKey.panelToggleEmptyTrash, DefaultsKey.panelToggleQuitAllApps,
                     DefaultsKey.panelToggleEjectDisks, DefaultsKey.panelToggleHiddenFiles,
                     DefaultsKey.panelToggleDesktopIcons, DefaultsKey.panelToggleLockScreen,
-                    DefaultsKey.panelToggleDisplayOff, DefaultsKey.panelToggleScreenSaver] {
+                    DefaultsKey.panelToggleDisplayOff, DefaultsKey.panelToggleScreenSaver,
+                    DefaultsKey.panelToggleBackgroundSounds] {
             defaults.set(true, forKey: key)
         }
     }
@@ -139,6 +141,7 @@ struct QuickTogglesList: View {
             $0.feature.isAvailable
                 && ($0 != .keyboardLight || brightness.keyboardLightEnabled != nil)
                 && (editing || isVisible($0))
+                && ($0 != .backgroundSounds || BackgroundSounds.system?.isAvailable == true)
         }
     }
 
@@ -159,6 +162,7 @@ struct QuickTogglesList: View {
         case .lockScreen: return $showLockScreen
         case .displayOff: return $showDisplayOff
         case .screenSaver: return $showScreenSaver
+        case .backgroundSounds: return $showBackgroundSounds
         }
     }
 
@@ -179,6 +183,10 @@ struct QuickTogglesList: View {
                                 action: {
                                     QuickTogglesService.shared.toggleDarkMode()
                                 })
+        case .backgroundSounds:
+            if let sounds = BackgroundSounds.system {
+                BackgroundSoundsRow(sounds: sounds, editing: editing, visibility: visibilityBinding(item))
+            }
         case .keyboardLight:
             let brightnessStrings = FeatureStrings.brightness(l10n.language)
             PanelToggleRow(title: brightnessStrings.keyboardLight,

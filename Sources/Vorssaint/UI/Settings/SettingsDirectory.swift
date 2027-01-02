@@ -602,6 +602,8 @@ enum SettingsDirectory {
                                         (.micMute, [s.micMuteName, s.micMuteFollowCallAppsToggle, s.micMuteMenuBarToggle]),
                                         (.quickToggles, [FeatureStrings.quickToggles(language).pageTitle,
                                                          FeatureStrings.quickToggles(language)
+                                                            .backgroundSoundsTitle,
+                                                         FeatureStrings.quickToggles(language)
                                                             .darkModeToDark,
                                                          FeatureStrings.quickToggles(language)
                                                             .emptyTrashTitle,
