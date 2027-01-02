@@ -234,6 +234,11 @@ struct MixerSection: View {
                 .help(l10n.s.mixerSoundEffectsOutputTooltip)
             }
 
+            SystemAlertVolumeControl(normalTint: normalSliderTint,
+                                     accentRevision: accentRevision,
+                                     glassEnabled: glassEnabled,
+                                     editingVolumeID: $editingVolumeID)
+
             if systemSoundOutputDevices.isEmpty {
                 inputMessage(l10n.s.mixerSystemOutputNoDevices, systemImage: "bell.slash")
             }
@@ -1533,3 +1538,128 @@ private struct LiquidGlassMixerSlider: View {
     }
 }
 #endif
+
+
+// macOS stores its own relative alert volume. Standard Additions adjusts only
+// that setting, so no output gain, mute state, or audio route is rewritten.
+private enum SystemAlertVolume {
+    private static let queue = DispatchQueue(label: "Vorssaint.SystemAlertVolume")
+
+    static func readBack(afterSetting percent: Int? = nil) async -> Int? {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                if let percent, !(0...100).contains(percent) {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                var arguments = ["-e", "alert volume of (get volume settings)"]
+                if let percent {
+                    arguments.insert(contentsOf: ["-e", "set volume alert volume \(percent)"], at: 0)
+                }
+                let result = Shell.run("/usr/bin/osascript", arguments, maxOutputBytes: 1024)
+                let level = Int(result.output.trimmingCharacters(in: .whitespacesAndNewlines))
+                continuation.resume(returning: result.status == 0
+                                    ? level.flatMap { (0...100).contains($0) ? $0 : nil }
+                                    : nil)
+            }
+        }
+    }
+}
+
+private struct SystemAlertVolumeControl: View {
+    let normalTint: Color
+    let accentRevision: Int
+    let glassEnabled: Bool
+    @Binding var editingVolumeID: String?
+    @State private var hostVisible = false
+    @ObservedObject private var volume = SystemAlertVolumeModel.shared
+    @ObservedObject private var l10n = L10n.shared
+
+    var body: some View {
+        Group {
+            if let level = volume.level {
+                let percent = volume.requestedLevel ?? level
+                HStack(spacing: 8) {
+                    Image(systemName: percent == 0 ? "bell.slash.fill" : "bell.fill")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16)
+
+                    MixerVolumeSlider(value: Binding(
+                        get: { Double(volume.requestedLevel ?? level) / 100 },
+                        set: volume.requestVolume),
+                                      normalTint: normalTint,
+                                      boostTint: normalTint,
+                                      isBoosting: false,
+                                      accentRevision: accentRevision,
+                                      glassEnabled: glassEnabled,
+                                      maximum: 1,
+                                      accessibilityLabel: l10n.s.mixerAlertVolume)
+
+                    EditableVolumePercent(currentPercent: percent,
+                                          maximumPercent: 100,
+                                          width: 36,
+                                          editorID: "system-alerts",
+                                          editingID: $editingVolumeID,
+                                          accessibilityLabel: l10n.s.mixerAlertVolume) {
+                        Text("\(percent)%")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    } onCommit: {
+                        volume.requestVolume($0)
+                    }
+                }
+            } else {
+                Text(l10n.s.mixerAlertVolumeUnavailable)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .background(WindowVisibilityReader { hostVisible = $0 })
+        .task(id: hostVisible) {
+            guard hostVisible else { return }
+            while !Task.isCancelled {
+                await volume.refresh()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+}
+
+// A committed change must outlive the mixer section, including during debounce.
+@MainActor
+private final class SystemAlertVolumeModel: ObservableObject {
+    static let shared = SystemAlertVolumeModel()
+    @Published private(set) var level: Int?
+    @Published private(set) var requestedLevel: Int?
+    private var write: Task<Void, Never>?
+    private var generation = 0
+
+    func refresh() async {
+        guard requestedLevel == nil else { return }
+        let revision = generation
+        let current = await SystemAlertVolume.readBack()
+        if !Task.isCancelled, revision == generation { level = current }
+    }
+
+    func requestVolume(_ fraction: Double) {
+        guard (0...1).contains(fraction) else { return }
+        let percent = Int((fraction * 100).rounded())
+        guard percent != (requestedLevel ?? level) else { return }
+        generation += 1
+        requestedLevel = percent
+        write?.cancel()
+        write = Task {
+            do {
+                try await Task.sleep(for: .milliseconds(150))
+            } catch {
+                return
+            }
+            let current = await SystemAlertVolume.readBack(afterSetting: percent)
+            guard !Task.isCancelled else { return }
+            level = current
+            requestedLevel = nil
+        }
+    }
+}

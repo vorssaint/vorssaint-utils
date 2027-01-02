@@ -1075,6 +1075,8 @@ extension Strings {
         shelfFileMissing: "파일이 더 이상 존재하지 않습니다",
         previewSizeSmall: "작게",
         mixerSoundEffectsOutputTitle: "시스템 사운드",
+        mixerAlertVolume: "알림 음량",
+        mixerAlertVolumeUnavailable: "알림 음량을 사용할 수 없습니다",
         mixerSoundEffectsOutputTooltip: "알림 및 사운드 효과를 재생할 출력 선택",
         monitorOpenActivityMonitor: "활성 상태 보기 열기",
         dockClickHide: "Dock 클릭으로 앱 숨기기",

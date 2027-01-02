@@ -1074,6 +1074,8 @@ extension Strings {
         shelfFileMissing: "ファイルはもう存在しません",
         previewSizeSmall: "小",
         mixerSoundEffectsOutputTitle: "システムサウンド",
+        mixerAlertVolume: "通知音量",
+        mixerAlertVolumeUnavailable: "通知音量を利用できません",
         mixerSoundEffectsOutputTooltip: "通知音とサウンドエフェクトの出力先を選択",
         monitorOpenActivityMonitor: "アクティビティモニタを開く",
         dockClickHide: "Dock クリックでアプリを隠す",
