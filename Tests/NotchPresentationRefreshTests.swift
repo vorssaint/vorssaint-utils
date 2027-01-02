@@ -302,6 +302,7 @@ enum NotchPresentationRefreshContract {
         var panel: Panel? { windowHost?.panel }
         var geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1440, height: 900),
                                      safeAreaTop: 32, cameraWidth: 210)
+        var pageHeightResize: NotchPageHeight.Resize?
         var expandedPageTop = NotchPageTop.row
         var modules = NotchModule.allCases
         var homeControls: [NotchControlItem] = []
@@ -445,8 +446,13 @@ enum NotchPresentationRefreshContract {
         }
         moveToExternalDisplay()
         service.displayID = 1
+        // The island follows a camera that sits off the display's midpoint, so
+        // it still covers nothing but the camera there.
+        service.geometry = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179, physicalCameraX: 648)
+        service.refreshPresentation(animated: false)
+        suite.expect(service.geometry.physicalCamera?.contains(host.frame) == true,
+                     "an island on an off-centre camera stays within it")
         for adjusted in [
-            NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179, physicalCameraX: 648),
             NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179, menuBarHeight: 33, hideMenuBarGap: true),
             NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179, outline: true),
             NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179, cameraFit: NotchCameraFit(width: 4, height: 2))
@@ -454,7 +460,7 @@ enum NotchPresentationRefreshContract {
             service.geometry = adjusted
             service.refreshPresentation(animated: false)
             suite.expect(adjusted.physicalCamera?.contains(host.frame) == false && host.panel.level == NotchPanel.restingLevel,
-                         "manual fit, outline, offset and the strip below the camera leave status items in front")
+                         "manual fit, outline and the strip below the camera leave status items in front")
         }
         service.geometry = bare
         host.animatingFrame = wings
@@ -1157,8 +1163,8 @@ enum NotchPresentationRefreshContract {
         suite.expect(material.windowHost?.usesGlass == true, "expanded content requests the glass backdrop")
         material.showingCommandBar = true
         material.refreshPresentation(animated: false)
-        suite.expect(!material.usesGlassSurface && material.windowHost?.usesGlass == false,
-                     "the Command Bar keeps the open island black, as its drop is")
+        suite.expect(material.usesGlassSurface && material.windowHost?.usesGlass == true,
+                     "the Command Bar uses the open island's Liquid Glass backdrop")
         material.showingCommandBar = false
         material.expanded = false
         material.noticeExpanded = true
