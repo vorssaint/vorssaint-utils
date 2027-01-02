@@ -25,6 +25,7 @@ struct DockSettings: View {
     @AppStorage(DefaultsKey.dockClickHide) private var dockClickHide = false
     @AppStorage(DefaultsKey.dockClickCycleWindows) private var dockClickCycleWindows = false
     @AppStorage(DefaultsKey.spacesOrderEnabled) private var spacesOrderEnabled = false
+    @AppStorage(DefaultsKey.secondDockEnabled) private var secondDockEnabled = false
 
     private var pages: SettingsPageStrings { FeatureStrings.settingsPages(l10n.language) }
     private var dockPreviewEngaged: Bool { dockPreviewEnabled && AppFeature.dockPreview.isAvailable }
@@ -52,6 +53,10 @@ struct DockSettings: View {
                 if AppFeature.spacesOrder.isAvailable {
                     spacesOrderCard
                         .settingsSectionAnchor(.spacesOrder, cornerRadius: 16)
+                }
+                if AppFeature.secondDock.isAvailable {
+                    secondDockCard
+                        .settingsSectionAnchor(.secondDock, cornerRadius: 16)
                 }
                 if AppFeature.dockPreview.isAvailable {
                     WindowPreviewsCard(sizeKey: DefaultsKey.previewSize,
@@ -228,6 +233,19 @@ struct DockSettings: View {
                     .labelsHidden()
                     .onChange(of: spacesOrderEnabled) { _, _ in
                         SpacesOrderHold.shared.syncWithPreferences()
+                    }
+            }
+        }
+    }
+
+    private var secondDockCard: some View {
+        let strings = FeatureStrings.secondDock(l10n.language)
+        return SettingsCard {
+            SettingsRow(symbol: AppFeature.secondDock.symbolName, title: strings.name, caption: strings.caption) {
+                Toggle(strings.name, isOn: $secondDockEnabled)
+                    .labelsHidden()
+                    .onChange(of: secondDockEnabled) { _, _ in
+                        SecondDockService.shared.syncWithPreferences()
                     }
             }
         }

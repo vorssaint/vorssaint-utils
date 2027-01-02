@@ -716,6 +716,7 @@ enum SettingsFeatureTests {
         suite.expect(backupKeys.contains(DefaultsKey.mouseAccelerationDisabled)
                 && backupKeys.contains(DefaultsKey.panelControlMouseAcceleration),
                "mouse acceleration preferences travel with the settings backup")
+        suite.expect(backupKeys.contains(DefaultsKey.secondDockEnabled), "the second Dock switch is backed up")
         suite.expect(backupKeys.contains(DefaultsKey.spacesOrderEnabled)
                 && backupKeys.contains(DefaultsKey.panelControlSpacesOrder)
                 && !backupKeys.contains(DefaultsKey.spacesOrderRestore)
