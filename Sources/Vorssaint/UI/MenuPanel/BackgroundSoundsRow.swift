@@ -4,13 +4,18 @@
 import AppKit
 import SwiftUI
 
-/// The panel and Settings share playback state. Only panel rows are editable.
+/// The library and both Quick Toggles surfaces share one system selection.
 struct BackgroundSoundsRow: View {
+    enum Layout {
+        case library
+        case settings
+        case panel(Bool, Binding<Bool>)
+    }
+
     @ObservedObject private var l10n = L10n.shared
     @State private var failed = false
     @ObservedObject var sounds: BackgroundSounds
-    var editing = false
-    var visibility: Binding<Bool>?
+    let layout: Layout
 
     private var strings: QuickToggleFeatureStrings { FeatureStrings.quickToggles(l10n.language) }
     private var selected: String {
@@ -26,7 +31,26 @@ struct BackgroundSoundsRow: View {
 
     var body: some View {
         Group {
-            if let visibility {
+            switch layout {
+            case .library:
+                SettingsCard {
+                    SettingsRow(symbol: "waveform", title: strings.backgroundSoundsTitle,
+                                caption: failed ? strings.actionFailed : selected) {
+                        Toggle(strings.backgroundSoundsTitle, isOn: enabled)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                    }
+                    Divider()
+                    HStack(spacing: 10) {
+                        Image(systemName: "speaker.wave.2.fill")
+                            .foregroundStyle(.secondary)
+                            .frame(width: 26)
+                        volume
+                    }
+                    BackgroundSoundGrid(choices: sounds.choices, state: sounds.state,
+                                        language: l10n.language, play: play)
+                }
+            case .panel(let editing, let visibility):
                 VStack(spacing: 0) {
                     PanelToggleRow(title: strings.backgroundSoundsTitle,
                                    caption: failed ? strings.actionFailed : selected,
@@ -40,7 +64,7 @@ struct BackgroundSoundsRow: View {
                         controls.controlSize(.small).panelSubRowInsets()
                     }
                 }
-            } else {
+            case .settings:
                 Toggle(isOn: enabled) {
                     Label(strings.backgroundSoundsTitle, systemImage: "waveform")
                 }
@@ -62,7 +86,7 @@ struct BackgroundSoundsRow: View {
             Menu {
                 ForEach(sounds.choices) { choice in
                     Button {
-                        apply { sounds.play(choice.id) }
+                        play(choice.id)
                     } label: {
                         let title = choice.title(in: l10n.language.rawValue)
                         if choice.id == sounds.state?.selection {
@@ -81,23 +105,33 @@ struct BackgroundSoundsRow: View {
             .frame(width: 110, alignment: .leading)
             .accessibilityLabel(strings.backgroundSoundsTitle)
             .accessibilityValue(selected)
-            Slider(value: Binding(get: { sounds.state?.volume ?? 0 }, set: { value in
-                apply { sounds.setVolume(value) }
-            }), in: 0...1)
-            .accessibilityLabel(FeatureStrings.notch(l10n.language).volume)
-            Text(sounds.state?.volume ?? 0, format: .percent.precision(.fractionLength(0)))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 34, alignment: .trailing)
+            volume
         }
     }
 
+    @ViewBuilder
+    private var volume: some View {
+        Slider(value: Binding(get: { sounds.state?.volume ?? 0 }, set: { value in
+            apply { sounds.setVolume(value) }
+        }), in: 0...1)
+        .accessibilityLabel(FeatureStrings.notch(l10n.language).volume)
+        Text(sounds.state?.volume ?? 0, format: .percent.precision(.fractionLength(0)))
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .frame(minWidth: 34, alignment: .trailing)
+    }
+
     private func refresh() {
+        guard AppFeature.backgroundSounds.isAvailable else { return }
         failed = sounds.refresh() == nil
     }
 
+    private func play(_ id: UInt) {
+        apply { sounds.play(id) }
+    }
+
     private func apply(_ change: () -> Bool) {
-        guard AppFeature.quickToggles.isAvailable else { return }
+        guard AppFeature.backgroundSounds.isAvailable else { return }
         failed = !change()
     }
 }

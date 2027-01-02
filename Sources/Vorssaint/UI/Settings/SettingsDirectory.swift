@@ -342,6 +342,7 @@ enum SettingsDirectory {
                                         (.mixer, [s.mixerSection]),
                                         (.soundOutputSwitcher, [s.soundOutputSwitcherTitle]),
                                         (.audioPriority, [s.audioPrioritySection]),
+                                        (.backgroundSounds, [FeatureStrings.quickToggles(language).backgroundSoundsTitle]),
                                         (.keepAwake, [s.globalHotkeySection, s.hotkeyToggle]),
                                        ]),
                 // Searching any feature name lands here even when the feature
@@ -601,8 +602,6 @@ enum SettingsDirectory {
                                         (.quickLauncher, [s.launcherName]),
                                         (.micMute, [s.micMuteName, s.micMuteFollowCallAppsToggle, s.micMuteMenuBarToggle]),
                                         (.quickToggles, [FeatureStrings.quickToggles(language).pageTitle,
-                                                         FeatureStrings.quickToggles(language)
-                                                            .backgroundSoundsTitle,
                                                          FeatureStrings.quickToggles(language)
                                                             .darkModeToDark,
                                                          FeatureStrings.quickToggles(language)

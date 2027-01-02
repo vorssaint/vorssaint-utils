@@ -16,6 +16,7 @@ enum QuickToggleAction: String, PanelOrderItem, Identifiable {
 
     var feature: AppFeature {
         switch self {
+        case .backgroundSounds: return .backgroundSounds
         case .micMute: return .micMute
         case .quitAllApps: return .quitApps
         default: return .quickToggles

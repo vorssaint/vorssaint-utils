@@ -1286,6 +1286,7 @@ extension AppFeature {
         case .mixer: return s.mixerSection
         case .soundOutputSwitcher: return s.soundOutputSwitcherTitle
         case .audioPriority: return hub.titleAudioPriority
+        case .backgroundSounds: return FeatureStrings.quickToggles(language).backgroundSoundsTitle
         case .micMute: return s.micMuteName
         case .musicBlock: return hub.titleMusicBlock
         case .keepAwake: return s.keepAwakeTitle
@@ -1374,6 +1375,7 @@ extension AppFeature {
         case .mixer: return hub.descMixer
         case .soundOutputSwitcher: return hub.descSoundOutputSwitcher
         case .audioPriority: return hub.descAudioPriority
+        case .backgroundSounds: return FeatureStrings.quickToggles(L10n.shared.language).backgroundSoundsCaption
         case .micMute: return hub.descMicMute
         case .musicBlock: return hub.descMusicBlock
         case .keepAwake: return hub.descKeepAwake

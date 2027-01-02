@@ -66,6 +66,7 @@ struct PanelQuickTogglesView: View {
 /// the same actions, honoring the same order and per-item visibility.
 struct QuickTogglesList: View {
     @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var features = FeatureRuntime.shared
     @ObservedObject private var toggles = QuickTogglesService.shared
     @ObservedObject private var micMute = MicMuteService.shared
     @ObservedObject private var brightness = BrightnessService.shared
@@ -138,7 +139,7 @@ struct QuickTogglesList: View {
 
     private var items: [QuickToggleAction] {
         orderedItems.filter {
-            $0.feature.isAvailable
+            features.isAvailable($0.feature)
                 && ($0 != .keyboardLight || brightness.keyboardLightEnabled != nil)
                 && (editing || isVisible($0))
                 && ($0 != .backgroundSounds || BackgroundSounds.system?.isAvailable == true)
@@ -185,7 +186,7 @@ struct QuickTogglesList: View {
                                 })
         case .backgroundSounds:
             if let sounds = BackgroundSounds.system {
-                BackgroundSoundsRow(sounds: sounds, editing: editing, visibility: visibilityBinding(item))
+                BackgroundSoundsRow(sounds: sounds, layout: .panel(editing, visibilityBinding(item)))
             }
         case .keyboardLight:
             let brightnessStrings = FeatureStrings.brightness(l10n.language)

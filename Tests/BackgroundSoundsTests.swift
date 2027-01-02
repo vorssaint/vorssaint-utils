@@ -21,7 +21,39 @@ enum BackgroundSoundsTests {
         var selectedComfortSound: NSObject?
     }
 
+    private static func checkDiscovery(_ suite: TestSuite) {
+        let feature = AppFeature.backgroundSounds
+        let destination = FeatureSettingsDestination(.general, sectionAnchor: .backgroundSounds)
+        suite.expect(feature.group == .sound && !feature.installedByDefault
+                     && feature.initialInstallGroup == [feature] && feature.enabledKeys.isEmpty
+                     && feature.permissions.isEmpty && feature.energyProfile == .idle,
+                     "Background Sounds is an independent, opt-in sound feature with no permission request")
+        let sidebar = SettingsSidebarSupport.items(page: .general, title: "General", icon: "gearshape",
+                                                   preferredFeatures: [feature], includePage: true,
+                                                   isAvailable: { $0 == feature }, featureTitle: { $0.rawValue })
+        suite.expect(sidebar.contains { $0.id == .feature(feature) && $0.destination == destination },
+                     "the sound settings stay reachable without installing Quick Toggles")
+        let title = FeatureStrings.quickToggles(.zhHans).backgroundSoundsTitle
+        let items = SettingsSearchSupport.featureItems(language: .zhHans) {
+            $0 == feature ? title : $0.rawValue
+        }
+        for query in ["背景音", "白噪音", "白噪声"] {
+            let match = SettingsSearchSupport.matchingItems(query: query, items: items).first
+            suite.expect(match?.feature == feature && match?.destination == destination,
+                         "the sound search opens its own settings for \(query)")
+            if let match {
+                let route = SettingsSearchSupport.route(for: match, isAvailable: { _ in false })
+                suite.expect(route.destination.page == .features && route.targetFeature == feature,
+                             "an uninstalled sound search opens the feature's install row")
+            }
+        }
+        suite.expect(SettingsSearchSupport.matches(query: "white noise", title:
+                        FeatureStrings.quickToggles(.enUS).backgroundSoundsTitle),
+                     "the English white noise alias finds Background Sounds")
+    }
+
     static func run(_ suite: TestSuite) {
+        checkDiscovery(suite)
         let settings = Settings()
         let rain = Sound(5, "Rain")
         let noise = Sound(2, "Bright Noise")
