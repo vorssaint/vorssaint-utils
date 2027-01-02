@@ -3,6 +3,97 @@
 
 import CoreAudio
 import Foundation
+import IOKit
+
+/// AppleUSBAudio uses the USB location in place of a missing serial number.
+/// Never treat a shared product name alone as evidence of a port change.
+enum USBOutputIdentity {
+    struct Endpoint: Hashable {
+        let vendor: String
+        let product: String
+        let streams: String
+    }
+
+    private static func parse(_ uid: String) -> (Endpoint, UInt32)? {
+        let parts = uid.components(separatedBy: ":")
+        guard parts.count == 5, parts[0] == "AppleUSBAudioEngine",
+              !parts[1].isEmpty, parts[1] != "Unknown Manufacturer", !parts[2].isEmpty,
+              (7...8).contains(parts[3].count), parts[3].allSatisfy({ $0.isHexDigit }),
+              let location = UInt32(parts[3], radix: 16), location != 0,
+              !parts[4].isEmpty, parts[4].components(separatedBy: ",").allSatisfy({ UInt32($0) != nil })
+        else { return nil }
+        return (Endpoint(vendor: parts[1], product: parts[2], streams: parts[4]), location)
+    }
+
+    // A hexadecimal serial can look exactly like a location. Only migrate
+    // UIDs observed at their matching USB port while the device was present.
+    private static let evidenceKey = "verifiedLocationBasedUSBOutputUIDs"
+
+    enum Verification { case location, serial, inconclusive }
+
+    static func rebind(_ saved: [String], connected: [String], defaults: UserDefaults = .standard,
+                       verified: (Endpoint, UInt32) -> Verification = uniqueSeriallessDevice) -> [String] {
+        let live = Set(connected)
+        func groups(_ ids: [String]) -> [Endpoint: [String]] {
+            var result: [Endpoint: [String]] = [:]
+            for id in ids {
+                if let (key, _) = parse(id) { result[key, default: []].append(id) }
+            }
+            return result
+        }
+        let known = groups(saved), available = groups(connected)
+        let prior = defaults.stringArray(forKey: evidenceKey) ?? []
+        var verifiedLive = Set<String>()
+        var invalidated = Set<String>()
+        for uid in connected {
+            guard let (key, location) = parse(uid), available[key]?.count == 1 else { continue }
+            switch verified(key, location) {
+            case .location: verifiedLive.insert(uid)
+            case .serial: invalidated.insert(uid)
+            case .inconclusive: break
+            }
+        }
+        // Incomplete scans cannot authorize a new match or disprove a past one.
+        let retained = prior.filter { !invalidated.contains($0) && !verifiedLive.contains($0) }
+        let history = Array((retained + verifiedLive.sorted()).suffix(128))
+        if history != prior { defaults.set(history, forKey: evidenceKey) }
+        return saved.map { old in
+            guard prior.contains(old), !live.contains(old), let (key, _) = parse(old), known[key]?.count == 1,
+                  let matches = available[key], matches.count == 1,
+                  let current = matches.first, verifiedLive.contains(current) else { return old }
+            return current
+        }
+    }
+
+    private static func uniqueSeriallessDevice(_ key: Endpoint, location: UInt32) -> Verification {
+        guard let matching = IOServiceMatching("IOUSBHostDevice") else { return .inconclusive }
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else { return .inconclusive }
+        defer { IOObjectRelease(iterator) }
+        var result: Verification?
+        while case let device = IOIteratorNext(iterator), device != 0 {
+            defer { IOObjectRelease(device) }
+            func property(_ name: String) -> Any? {
+                IORegistryEntryCreateCFProperty(device, name as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+            }
+            guard property("USB Product Name") as? String == key.product,
+                  property("USB Vendor Name") as? String == key.vendor else { continue }
+            guard result == nil else { return .inconclusive }
+            let serial = property("USB Serial Number") as? String
+            if let serial, UInt32(serial, radix: 16) == location {
+                result = .serial
+            } else if (property("locationID") as? NSNumber)?.uint32Value == location,
+                      (property("iSerialNumber") as? NSNumber)?.intValue == 0, serial == nil {
+                result = .location
+            } else {
+                return .inconclusive
+            }
+        }
+        guard IOIteratorIsValid(iterator) != 0 else { return .inconclusive }
+        return result ?? .inconclusive
+    }
+}
+
 
 struct MixerInputRouteResolution: Equatable {
     let effectiveUID: String?

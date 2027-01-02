@@ -2017,6 +2017,10 @@ final class AppVolumeMixer: ObservableObject {
             currentSystemSoundOutputDeviceUID = snapshot.systemSoundUID
         }
         if snapshot.outputDevices != outputDevices {
+            let switcher = SoundOutputSwitcher.shared
+            let saved = switcher.selectedDeviceUIDs()
+            let updated = USBOutputIdentity.rebind(saved, connected: snapshot.outputDevices.map(\.uid))
+            if updated != saved { switcher.setSelectedDeviceUIDs(updated) }
             outputDevices = snapshot.outputDevices
         }
         applyOutputControlSnapshot(device: snapshot.defaultDeviceID, nativeVolumeSteps: snapshot.volumeStepsNeedNativeKeys,
