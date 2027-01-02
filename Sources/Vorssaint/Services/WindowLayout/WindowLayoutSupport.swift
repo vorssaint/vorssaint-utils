@@ -742,7 +742,7 @@ enum WindowLayoutGeometry {
         }
     }
 
-    static func anchoredRect(for action: WindowLayoutAction,
+    static func anchoredRect(for action: WindowLayoutAction?,
                              targetRect: CGRect,
                              actualSize: CGSize,
                              visibleFrame: CGRect) -> CGRect {
@@ -812,7 +812,7 @@ enum WindowLayoutGeometry {
         case .marginMaximize, .center:
             origin.x = targetRect.midX - size.width / 2
             origin.y = targetRect.midY - size.height / 2
-        case .maximize, .previousDisplay, .nextDisplay, .restore, .fullScreen:
+        case .maximize, .previousDisplay, .nextDisplay, .restore, .fullScreen, nil:
             break
         }
 
