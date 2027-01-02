@@ -3078,13 +3078,14 @@ final class CommandBarService: ObservableObject {
         }
     }
 
-    private func finish(_ entry: CommandBarEntry, value: Int?) {
+    private func finish(_ entry: CommandBarEntry, value: Int?, run action: ((Int?) -> Void)? = nil) {
+        let run = action ?? entry.run
         recordUsage(of: entry)
         // Handed over before hiding, which wipes the field and the selection.
         queryWhenRun = query
         selectionWhenRun = selectedText
         guard !entry.keepsBarOpen else {
-            entry.run(value)
+            run(value)
             return
         }
         farewell = .happy
@@ -3093,7 +3094,7 @@ final class CommandBarService: ObservableObject {
         // gives it a reaction of its own, which takes this one's place: it
         // waits a moment for one, as Keep Awake's arrives just after.
         if NotchSupport.isEnabled() { NotchService.shared.reactMascot(.celebrate, after: 0.3) }
-        entry.run(value)
+        run(value)
     }
 
     // MARK: - Clipboard paste
@@ -3827,6 +3828,14 @@ final class CommandBarService: ObservableObject {
                     self.revealInFinder(entry)
                     return nil
                 }
+            }
+            // ⌥Return copies a calculator answer without grouped thousands
+            // (#4558). A row with no plainer form keeps Return's meaning.
+            if navigationModifiers == [.option],
+               Int(event.keyCode) == kVK_Return || Int(event.keyCode) == kVK_ANSI_KeypadEnter,
+               case .search = self.mode, let entry = self.selectedEntry, let plain = entry.plainAnswer {
+                self.finish(entry, value: nil) { _ in CommandBarCatalog.copyAnswer(plain) }
+                return nil
             }
             if self.mode.consumesRepeatedReturn(Int(event.keyCode), isRepeat: event.isARepeat) {
                 return nil
