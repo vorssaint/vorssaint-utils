@@ -345,6 +345,162 @@ enum NotchVolumeRoutingTests {
         suite.expect(Hardware.volume == 0.5625 && NotchService.shared.shownLevels.last == 0.5625,
                      "the replacement output applies and announces its first ordinary step")
 
+        // USB hardware with a main volume but no decibel conversion, as
+        // measured on a Behringer STUDIO L.
+        func keepStudioOutput(volume: Double = 0.5, muted: Bool = false) {
+            service = reset()
+            Hardware.requiresQuantizedKeys = true
+            Hardware.plugIn = "com.apple.usbaudiod"
+            Hardware.quantizes = { _ in nil }
+            Hardware.volume = Float32(volume)
+            Hardware.muted = muted
+            AppVolumeMixer.shared.selectOutput(1, volume: volume, muted: muted)
+            AppVolumeMixer.shared.listenerInstalled = true
+        }
+        func volumeWrites() -> [Float] { Hardware.writes.compactMap(\.volume) }
+        /// Runs until that many levels show, before the last key's run is checked.
+        func untilShown(_ count: Int) {
+            let mixer = AppVolumeMixer.shared
+            var turns = 0
+            while NotchService.shared.shownLevels.count < count, turns < 50 {
+                turns += 1
+                if !DispatchQueue.main.jobs.isEmpty { DispatchQueue.main.runOne() }
+                else if !mixer.halQueue.jobs.isEmpty { mixer.halQueue.runOne() }
+            }
+        }
+        keepStudioOutput()
+        let kept = route(.volumeUp, states: tap)
+        drain()
+        suite.expect(kept.consumed == [true, true] && kept.events.allSatisfy { $0.posts == 0 }
+                     && Hardware.volume == 0.5625 && NotchService.shared.shownLevels == [0.5625]
+                     && NotchService.shared.nativeKeys.isEmpty,
+                     "a kept USB output steps in the island without a macOS indicator")
+        for key in [PreciseVolumeMediaKey.volumeUp, .volumeDown] {
+            keepStudioOutput()
+            Hardware.accepts = { ($0 * 10).rounded() / 10 }
+            _ = route(key, states: tap)
+            drain()
+            let rounded: Float32 = key == .volumeUp ? 0.6 : 0.4
+            suite.expect(Hardware.volume == rounded && AppVolumeMixer.shared.systemOutputVolume == Double(rounded)
+                         && !AppVolumeMixer.shared.prefersNativeOutputKey(key),
+                         "a kept output ends on the level it rounded to and keeps its keys (\(key))")
+        }
+
+        // A drag sends a burst of fine steps faster than the driver answers.
+        keepStudioOutput()
+        for _ in 0..<16 { _ = route(.volumeUp, states: tap, flags: fineFlags) }
+        drain()
+        suite.expect(Hardware.volume == 0.75 && AppVolumeMixer.shared.systemOutputVolume == 0.75
+                     && volumeWrites().count <= 2,
+                     "a queued drag lands on its full distance without a write for each step (writes: \(volumeWrites()))")
+        keepStudioOutput()
+        for key in [PreciseVolumeMediaKey.volumeUp, .volumeUp, .volumeDown] { _ = route(key, states: tap) }
+        drain()
+        suite.expect(Hardware.volume == 0.5625, "keys in both directions add up in one write")
+
+        keepStudioOutput()
+        Hardware.readVolume = { 0.5 }
+        _ = route(.volumeUp, states: tap)
+        untilShown(1)
+        suite.expect(NotchService.shared.shownLevels == [0.5625],
+                     "a kept output's level shows before a slow driver reports it")
+        AppVolumeMixer.shared.readSnapshot(volume: 0.5, muted: false)
+        suite.expect(AppVolumeMixer.shared.systemOutputVolume == 0.5625,
+                     "an older level reported during a run does not pull the island back")
+        // The first key's check comes due only after the second key.
+        let firstCheck = AppVolumeMixer.shared.halQueue.jobs
+        AppVolumeMixer.shared.halQueue.jobs = []
+        _ = route(.volumeUp, states: tap)
+        untilShown(2)
+        AppVolumeMixer.shared.halQueue.jobs.insert(contentsOf: firstCheck, at: 0)
+        suite.expect(firstCheck.count == 1, "one key leaves one check behind")
+        suite.expect(volumeWrites() == [0.5625, 0.625],
+                     "the next key continues from the requested level, not the stale reading (writes: \(volumeWrites()))")
+        Hardware.readVolume = nil
+        drain()
+        suite.expect(AppVolumeMixer.shared.systemOutputVolume == 0.625
+                     && !AppVolumeMixer.shared.prefersNativeOutputKey(.volumeUp),
+                     "the level is read back once the run ends")
+
+        keepStudioOutput(volume: 0.0625)
+        _ = route(.volumeDown, states: tap)
+        drain()
+        suite.expect(Hardware.volume == 0 && Hardware.muted == true, "a kept output still mutes at zero")
+        _ = route(.volumeUp, states: tap)
+        drain()
+        suite.expect(Hardware.volume == 0.0625 && Hardware.muted == false, "a kept output unmutes from zero")
+        keepStudioOutput(volume: 0, muted: true)
+        Hardware.readVolume = { 0.5 }
+        AppVolumeMixer.shared.requestOutputStep(level: { _ in 0.0625 })
+        drain()
+        suite.expect(Hardware.muted == true, "a kept output never unmutes while it still reports a louder level")
+
+        // A drag up and back that ends where a coarse output already was.
+        keepStudioOutput()
+        Hardware.accepts = { ($0 * 8).rounded() / 8 }
+        _ = route(.volumeUp, states: tap)
+        untilShown(1)
+        let upCheck = AppVolumeMixer.shared.halQueue.jobs
+        AppVolumeMixer.shared.halQueue.jobs = []
+        for _ in 0..<3 { _ = route(.volumeDown, states: tap, flags: fineFlags) }
+        untilShown(2)
+        AppVolumeMixer.shared.halQueue.jobs.insert(contentsOf: upCheck, at: 0)
+        drain()
+        suite.expect(Hardware.volume == 0.5 && !AppVolumeMixer.shared.prefersNativeOutputKey(.volumeUp),
+                     "a drag that reverses does not read as an output ignoring its keys")
+
+        keepStudioOutput()
+        Hardware.afterVolumeWrite = { AppVolumeMixer.shared.requestOutputAdjustment(volume: 0.25) }
+        _ = route(.volumeUp, states: tap)
+        drain()
+        suite.expect(Hardware.volume == 0.25 && AppVolumeMixer.shared.systemOutputVolume == 0.25
+                     && NotchService.shared.shownLevels.allSatisfy { $0 != 0.5625 },
+                     "a slider moved while a key is being written wins")
+
+        keepStudioOutput()
+        Hardware.accepts = { _ in 0.5 }
+        _ = route(.volumeUp, states: tap)
+        drain()
+        suite.expect(AppVolumeMixer.shared.systemOutputVolume == 0.5
+                     && route(.volumeUp, states: tap).consumed == [false, false],
+                     "a kept output that ignores a step gives its next keys back to macOS")
+        // Another output keeps one write for each key.
+        service = reset()
+        for _ in 0..<3 { _ = route(.volumeUp, states: tap) }
+        drain()
+        suite.expect(volumeWrites() == [0.5625, 0.625, 0.6875], "other outputs still apply each key on its own")
+        keepStudioOutput()
+        Hardware.accepts = { ($0 * 10).rounded() / 10 }
+        AppVolumeMixer.shared.requestOutputAdjustment(volume: 0.33)
+        drain()
+        suite.expect(!AppVolumeMixer.shared.prefersNativeOutputKey(.volumeUp),
+                     "a rounded slider level leaves a kept output's keys with the island")
+        let notKept: [(String, () -> Void)] = [
+            ("a vendor's own plug-in", { Hardware.plugIn = "com.example.virtual" }),
+            ("an unknown driver", { Hardware.plugIn = nil }),
+            ("a continuous conversion", { Hardware.quantizes = nil }),
+        ]
+        for (name, change) in notKept {
+            keepStudioOutput()
+            change()
+            let first = route(.volumeUp, states: tap)
+            drain()
+            suite.expect(first.events[0].posts == 1 && volumeWrites().isEmpty
+                         && NotchService.shared.shownLevels.isEmpty,
+                         "USB keys still go to macOS before any write with \(name)")
+        }
+        keepStudioOutput()
+        Hardware.supportsScalarConversion = false
+        AppVolumeMixer.shared.selectOutput(2, volume: 0.5, muted: false)
+        suite.expect(route(.volumeUp, states: tap).consumed == [false, false],
+                     "USB hardware without a main volume still leaves its keys to macOS")
+        // The measured STUDIO L steps: fine keys each round to a nearby level.
+        keepStudioOutput(volume: 0.6324632)
+        Hardware.accepts = { ($0 * 85).rounded() / 85 }
+        for _ in 0..<10 { _ = route(.volumeDown, states: tap, flags: fineFlags); drain() }
+        suite.expect(abs((Hardware.volume ?? 1) - 0.476) < 0.03 && !AppVolumeMixer.shared.prefersNativeOutputKey(.volumeDown),
+                     "separate fine keys keep moving an output with slightly smaller steps (level: \(Hardware.volume ?? -1))")
+
         service = reset()
         let pendingPress = route(.volumeDown, states: tap)
         suite.expect(pendingPress.consumed == [true, true],

@@ -1527,6 +1527,7 @@ def main():
           + "extension MixerOutputAdjustmentContract {\nfinal class Mixer {\n"
           + declaration(mixer, "    enum OutputKeyResult:")
           + declaration(mixer, "    private struct OutputKeyWrite {")
+          + declaration(mixer, "    private struct KeptKeyRun {") + "private var keptKeyRun: KeptKeyRun?\nprivate var keptOutput: (lifetime: UUID, keepsKeys: Bool)?\n"
           + declaration(mixer, "    private struct OutputAdjustment {")
           + declaration(mixer, "    private struct OutputStep {")
           + "private var queuedOutputSteps: [OutputStep] = []\nvar outputStepReadInFlight = false\nvar outputStepReadGeneration = 0\n"
@@ -1536,6 +1537,7 @@ def main():
           + "static func outputMuted(for device: AudioObjectID) -> Bool? {\n"
           + "Hardware.muteReads += 1; if let read = Hardware.readMute { return read() }; return Hardware.muted\n}\n"
           + "static func requiresQuantizedOutputKeys(for device: AudioObjectID, ifTransportUnknown: Bool = true) -> Bool { Hardware.requiresQuantizedKeys }\n"
+          + "static func plugInBundleID(for device: AudioObjectID) -> String? { Hardware.plugIn }\n"
           + "static func hasSettableMainOutputScalar(for device: AudioObjectID) -> Bool { Hardware.supportsScalarConversion }\n"
           + "static func hasSettableScalarOutput(for device: AudioObjectID, matching volume: Double) -> Bool { Hardware.supportsScalarConversion }\n"
           + "static func quantizedOutputVolume(_ volume: Double, for device: AudioObjectID) -> Double? {\n"
@@ -1594,7 +1596,9 @@ def main():
               "    func requestOutputStep(", "    func requestOutputMuteToggle(",
               "    private func enqueueOutputKey(", "    private func readOutputForQueuedKeys(",
               "    private func settleQueuedOutputSteps(",
-              "    private func applyQueuedOutputSteps(",
+              "    private func applyQueuedOutputSteps(", "    private func takeQueuedOutputStep(",
+              "    private func keepsVolumeKeys(", "    private static func keepsVolumeKeysInIsland(",
+              "    private var keptKeyTarget:", "    private func continueKeptKeyRun(",
               "    private func isCurrentOutputKey(", "    private func finishOutputAdjustment(",
               "    private func confirmDirectOutputAdjustment(", "    private static func outputAdjustmentIsConfirmed(",
               "    private func beginOutputKeyAdjustment(", "    private func confirmOutputKeyAdjustment(",

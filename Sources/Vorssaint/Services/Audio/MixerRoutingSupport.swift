@@ -498,6 +498,11 @@ enum MixerRoutingSupport {
         muted == true && mutesOutput(atVolume: volume) ? 0 : volume
     }
 
+    /// Whether a level left its start in the direction a key asked for.
+    static func steps(from start: Double, to level: Double, toward target: Double) -> Bool {
+        abs(level - start) >= 0.0001 && (level > start) == (target > start)
+    }
+
     /// Inactive apps with a custom volume or output remain visible so hiding
     /// idle rows can never conceal a setting the user may want to undo.
     static func shouldShowApp(isPlaying: Bool,

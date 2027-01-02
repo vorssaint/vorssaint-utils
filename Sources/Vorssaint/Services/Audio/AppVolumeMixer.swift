@@ -370,6 +370,23 @@ final class AppVolumeMixer: ObservableObject {
         let volumeWritten: Bool
         var muteWritten = false
     }
+    /// A run of keys on an output the island keeps. Each key continues from
+    /// the level the last one asked for, so none waits for the driver to
+    /// report it; the level is read once, after the run.
+    private struct KeptKeyRun {
+        let lifetime: UUID
+        let start: Double
+        let target: Double
+        /// Keys went both ways, so the end says little about whether the
+        /// output followed.
+        let reversed: Bool
+        let id = UUID()
+    }
+    /// Protected by outputControlLock.
+    private var keptKeyRun: KeptKeyRun?
+    /// Protected by outputControlLock. Worked out once for each output, on the
+    /// HAL queue, before its first key is applied.
+    private var keptOutput: (lifetime: UUID, keepsKeys: Bool)?
     private var queuedOutputSteps: [OutputStep] = []
     private var outputStepReadInFlight = false
     private var outputStepReadGeneration = 0
@@ -807,7 +824,10 @@ final class AppVolumeMixer: ObservableObject {
         // read for those keys may still finish later, so invalidate its value.
         if step == nil {
             outputStepReadGeneration &+= 1
-            outputControlLock.withLock { outputKeyGeneration &+= 1 }
+            outputControlLock.withLock {
+                outputKeyGeneration &+= 1
+                keptKeyRun = nil
+            }
             settleQueuedOutputSteps(result: .superseded)
         }
         outputControlRefreshGeneration &+= 1
@@ -892,6 +912,7 @@ final class AppVolumeMixer: ObservableObject {
         let lifetime = outputControlLock.withLock { outputControlLifetime }
         halQueue.async { [weak self] in
             let isDefault = Self.defaultOutputDeviceID() == device
+            if isDefault { _ = self?.keepsVolumeKeys(on: device, lifetime: lifetime) }
             let volume = isDefault && Self.hasSettableOutputVolume(for: device)
                 ? Self.outputVolume(for: device).map(Double.init)
                 : nil
@@ -918,6 +939,7 @@ final class AppVolumeMixer: ObservableObject {
                 let superseded = self.outputStepReadGeneration != readGeneration
                 let fresh = !superseded && !self.hasCurrentOutputAdjustment
                 if fresh {
+                    let volume = volume.map { self.keptKeyTarget ?? $0 }
                     if self.coreAudioOutputVolume != volume { self.coreAudioOutputVolume = volume }
                     if self.coreAudioOutputMuted != muted { self.coreAudioOutputMuted = muted }
                 }
@@ -936,7 +958,7 @@ final class AppVolumeMixer: ObservableObject {
     /// requested scalar, is needed before the next key can choose its target.
     private func applyQueuedOutputSteps() {
         guard !hasCurrentOutputAdjustment, !queuedOutputSteps.isEmpty else { return }
-        let step = queuedOutputSteps.removeFirst()
+        let step = takeQueuedOutputStep()
         if let level = step.level, let volume = coreAudioOutputVolume {
             let target = level(MixerRoutingSupport.outputKeyStart(volume: volume, muted: coreAudioOutputMuted))
             guard target.isFinite else {
@@ -953,6 +975,65 @@ final class AppVolumeMixer: ObservableObject {
         }
     }
 
+    /// Keys that queued up behind a slow driver reach a kept output as one
+    /// write, so a drag that sends many small steps cannot fall behind.
+    private func takeQueuedOutputStep() -> OutputStep {
+        let first = queuedOutputSteps.removeFirst()
+        guard let level = first.level,
+              outputControlLock.withLock({ keptOutput?.lifetime == outputControlLifetime && keptOutput?.keepsKeys == true })
+        else { return first }
+        var steps = [(level: level, completion: first.completion)]
+        while let next = queuedOutputSteps.first, let level = next.level {
+            steps.append((level, next.completion))
+            queuedOutputSteps.removeFirst()
+        }
+        return OutputStep(level: { start in steps.reduce(start) { $1.level($0) } },
+                          completion: { result in steps.forEach { $0.completion(result) } })
+    }
+
+    private func keepsVolumeKeys(on device: AudioObjectID, lifetime: UUID) -> Bool {
+        if let known = outputControlLock.withLock({ keptOutput?.lifetime == lifetime ? keptOutput?.keepsKeys : nil }) {
+            return known
+        }
+        let keepsKeys = Self.keepsVolumeKeysInIsland(for: device)
+        outputControlLock.withLock {
+            if outputControlLifetime == lifetime { keptOutput = (lifetime, keepsKeys) }
+        }
+        return keepsKeys
+    }
+
+    private var keptKeyTarget: Double? {
+        outputControlLock.withLock { keptKeyRun?.lifetime == outputControlLifetime ? keptKeyRun?.target : nil }
+    }
+
+    /// Runs on the HAL queue after a kept output's key was written. The last
+    /// key of a run is the one that checks whether the output followed.
+    private func continueKeptKeyRun(_ adjustment: OutputAdjustment, from volume: Double, to target: Double) {
+        let run = outputControlLock.withLock { () -> KeptKeyRun? in
+            // A slider or a new output that arrived during the write wins.
+            guard outputControlLifetime == adjustment.lifetime,
+                  outputKeyGeneration == adjustment.keyGeneration else { return nil }
+            let last = keptKeyRun?.lifetime == adjustment.lifetime ? keptKeyRun : nil
+            let reversed = last.map { $0.reversed || ($0.target > $0.start) != (target > volume) } ?? false
+            keptKeyRun = KeptKeyRun(lifetime: adjustment.lifetime, start: last?.start ?? volume,
+                                    target: target, reversed: reversed)
+            return keptKeyRun
+        }
+        guard let run else { return }
+        halQueue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, self.outputControlLock.withLock({ self.keptKeyRun?.id == run.id }) else { return }
+            let actual = Self.outputVolume(for: adjustment.device).map(Double.init)
+            let followed = run.reversed
+                || actual.map { MixerRoutingSupport.steps(from: run.start, to: $0, toward: run.target) } == true
+            self.outputControlLock.withLock {
+                guard self.keptKeyRun?.id == run.id else { return }
+                self.keptKeyRun = nil
+                if !followed, self.outputControlLifetime == run.lifetime { self.nativeOutputKeyLifetime = run.lifetime }
+            }
+            DispatchQueue.main.async { self.scheduleOutputControlRefresh(for: adjustment.device) }
+        }
+    }
+
     private func isCurrentOutputAdjustment(_ adjustment: OutputAdjustment) -> Bool {
         outputControlLock.withLock { outputControlLifetime == adjustment.lifetime }
     }
@@ -963,6 +1044,8 @@ final class AppVolumeMixer: ObservableObject {
 
     private func applyOutputControls(volume: Double?, muted: Bool?) {
         guard !hasCurrentOutputAdjustment else { return }
+        // A driver still catching up with a run of keys reports older levels.
+        let volume = volume.map { keptKeyTarget ?? $0 }
         if coreAudioOutputVolume != volume { coreAudioOutputVolume = volume }
         if coreAudioOutputMuted != muted { coreAudioOutputMuted = muted }
     }
@@ -1047,7 +1130,11 @@ final class AppVolumeMixer: ObservableObject {
         // This method runs on the HAL queue. A listener may not have reached
         // main yet when the default changes during a read or a failed write.
         let result = Self.defaultOutputDeviceID() == adjustment.device ? result : .superseded
-        if result == .unconfirmed || (adjustment.step != nil && result == .fallback) {
+        // A rounded slider level says nothing about the keys of an output that
+        // the island steps by direction, so only a failed key hands those over.
+        let keepsKeys = adjustment.step == nil && result == .unconfirmed
+            && keepsVolumeKeys(on: adjustment.device, lifetime: adjustment.lifetime)
+        if !keepsKeys, result == .unconfirmed || (adjustment.step != nil && result == .fallback) {
             // Unconfirmed writes must not leave future keys on an ineffective
             // path. Later presses go native; never replay a key whose write
             // was accepted and may still arrive late.
@@ -1102,14 +1189,16 @@ final class AppVolumeMixer: ObservableObject {
             return
         }
         let muted = Self.outputMuted(for: device)
-        let volume = Self.outputVolume(for: device).map(Double.init)
+        let keepsKeys = keepsVolumeKeys(on: device, lifetime: adjustment.lifetime)
+        let volume = (keepsKeys ? keptKeyTarget : nil) ?? Self.outputVolume(for: device).map(Double.init)
         guard let step = adjustment.step else { return }
         if let level = step.level {
             guard let volume, volume.isFinite else {
                 finishOutputAdjustment(adjustment, result: .fallback)
                 return
             }
-            guard let target = Self.outputKeyVolumeTarget(for: device, from: volume, muted: muted, level: level) else {
+            guard let target = Self.outputKeyVolumeTarget(for: device, from: volume, muted: muted,
+                                                          keepsKeys: keepsKeys, level: level) else {
                 finishOutputAdjustment(adjustment, result: .fallback)
                 return
             }
@@ -1126,9 +1215,20 @@ final class AppVolumeMixer: ObservableObject {
                     return
                 }
             }
+            if keepsKeys, changesVolume {
+                continueKeptKeyRun(adjustment, from: volume, to: target.volume)
+                // Muting and unmuting still wait below for a safe level.
+                if muted != true, target.muted != true {
+                    finishOutputAdjustment(adjustment, result: .applied, volume: target.volume, muted: muted)
+                    return
+                }
+            }
             confirmOutputKeyAdjustment(OutputKeyWrite(adjustment: adjustment, expectedVolume: target.volume,
-                                                       volumeTolerance: target.usesScalar ? 0.0001 : 0.005,
-                                                       muted: target.muted, volumeWritten: changesVolume))
+                                                       // A kept output may round to a level nearby.
+                                                       volumeTolerance: target.usesScalar ? 0.0001 : keepsKeys ? 0.03 : 0.005,
+                                                       muted: target.muted, volumeWritten: changesVolume),
+                                       // USB drivers can take a few hundred milliseconds to report a write.
+                                       remainingReads: keepsKeys ? 15 : 3)
         } else if let muted {
             confirmOutputKeyAdjustment(OutputKeyWrite(adjustment: adjustment, expectedVolume: nil,
                                                        muted: !muted, volumeWritten: false))
@@ -1198,10 +1298,11 @@ final class AppVolumeMixer: ObservableObject {
 
     /// Some USB drivers expose plateaus through scalar/dB conversion. Use
     /// those only as a target hint, with mandatory readback after the write.
-    /// Continuous or missing USB conversions go native before any write;
+    /// Continuous or missing USB conversions go native before any write,
+    /// unless the output keeps its keys (see keepsVolumeKeysInIsland);
     /// regular outputs keep their ordinary scalar request and balance.
     private static func outputKeyVolumeTarget(for device: AudioObjectID, from volume: Double,
-                                              muted: Bool?, level: (Double) -> Double)
+                                              muted: Bool?, keepsKeys: Bool, level: (Double) -> Double)
         -> (volume: Double, muted: Bool?, usesScalar: Bool)? {
         guard volume.isFinite, (0...1).contains(volume) else { return nil }
         let from = MixerRoutingSupport.outputKeyStart(volume: volume, muted: muted)
@@ -1211,7 +1312,7 @@ final class AppVolumeMixer: ObservableObject {
         if first == from {
             return (volume, muted == nil ? nil : MixerRoutingSupport.mutesOutput(atVolume: first), false)
         }
-        guard requiresQuantizedOutputKeys(for: device) else {
+        guard requiresQuantizedOutputKeys(for: device), !keepsKeys else {
             return (first, muted == nil ? nil : MixerRoutingSupport.mutesOutput(atVolume: first), false)
         }
         guard hasSettableScalarOutput(for: device, matching: volume) else { return nil }
@@ -1281,6 +1382,26 @@ final class AppVolumeMixer: ObservableObject {
         guard let device else { return false }
         return requiresQuantizedOutputKeys(for: device, ifTransportUnknown: false)
             && !hasSettableMainOutputScalar(for: device)
+    }
+
+    /// USB hardware with a main volume it can set but no decibel conversion to
+    /// plan a step with, such as the Behringer STUDIO L. It rounds a plain
+    /// write to its own steps and reports the result, so the island can step
+    /// it. Devices from a vendor's own plug-in, virtual ones included, can
+    /// answer differently and keep going to macOS.
+    private static func keepsVolumeKeysInIsland(for device: AudioObjectID) -> Bool {
+        requiresQuantizedOutputKeys(for: device, ifTransportUnknown: false)
+            && hasSettableMainOutputScalar(for: device)
+            && plugInBundleID(for: device)?.hasPrefix("com.apple.") == true
+            && quantizedOutputVolume(0.5, for: device) == nil
+    }
+
+    private static func plugInBundleID(for device: AudioObjectID) -> String? {
+        let plugIn = objectList(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyPlugInList)
+            .first { objectList($0, kAudioPlugInPropertyDeviceList).contains(device) }
+        var bundleID: CFString = "" as CFString
+        guard let plugIn, read(plugIn, kAudioPlugInPropertyBundleID, &bundleID) else { return nil }
+        return bundleID as String
     }
 
     private static func hasSettableMainOutputScalar(for device: AudioObjectID) -> Bool {
