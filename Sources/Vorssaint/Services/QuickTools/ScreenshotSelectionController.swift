@@ -1548,10 +1548,10 @@ private final class ScreenshotOverlayView: NSView {
             needsDisplay = true
             return
         }
-        if resizeFrom != nil, controller.spaceIsDown {
+        if hasLockedRectangle, controller.spaceIsDown, selection.width > 0 {
             // Rebase the handle so releasing Space resumes from the translated crop.
             selection = ScreenshotRectangleDetection.panned(selection, from: lastDragPoint, to: point, within: bounds)
-            resizeFrom = selection
+            if resizeFrom != nil { resizeFrom = selection }
             dragOrigin = point
             lastDragPoint = point
             didPan = true

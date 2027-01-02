@@ -68,6 +68,13 @@ enum ScreenshotFeatureTests {
             edges: right, within: screen) == pannedHandleCrop, "mouse-up preserves the rebased handle")
         suite.expect(ScreenshotRectangleDetection.panned(detectedCrop, from: handle, to: .zero, within: screen)
             == CGRect(origin: .zero, size: detectedCrop.size), "panning at a boundary preserves crop dimensions")
+        let interior = CGPoint(x: 500, y: 400)
+        let leftLimit = ScreenshotRectangleDetection.panned(detectedCrop, from: interior,
+            to: CGPoint(x: 0, y: 400), within: screen)
+        suite.expect(leftLimit == CGRect(x: 0, y: 200, width: 500, height: 400),
+                     "interior Space pan stops at the left edge without clipping")
+        suite.expect(ScreenshotRectangleDetection.panned(leftLimit, from: .zero, to: interior, within: screen)
+            == CGRect(x: 500, y: 400, width: 500, height: 400), "panning back keeps the full crop")
         let firstTarget = ScreenshotRectangleDetection.WindowTarget(id: 1, frame: detectedCrop)
         let secondTarget = ScreenshotRectangleDetection.WindowTarget(id: 2, frame: screen)
         let cached: [CGWindowID: ScreenshotRectangleDetection.WindowCandidates] = [
